@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 Name:           neodolphin
 Version:        1.0.0
-Release:        0.1.rc1%{?dist}
+Release:        0.2.rc1%{?dist}
 Summary:        Workspace-oriented KDE Dolphin fork (release candidate)
 # Preliminary source license inventory; review before public distribution.
 License:        GPL-2.0-or-later AND GPL-2.0-only AND GPL-3.0-only AND LGPL-2.0-or-later AND LGPL-2.0-only AND LGPL-2.1-only AND LGPL-3.0-only AND MIT AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0
