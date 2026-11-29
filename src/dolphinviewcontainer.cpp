@@ -632,6 +632,13 @@ QString DolphinViewContainer::caption() const
 
 void DolphinViewContainer::setUrl(const QUrl &newUrl)
 {
+    if (m_addressNavigationPending) {
+        return;
+    }
+    if (isAddressLocked() && isActive() && newUrl != m_view->url() && KProtocolManager::supportsListing(newUrl)) {
+        queueLockedNavigation(newUrl);
+        return;
+    }
     if (newUrl != m_urlNavigator->locationUrl()) {
         m_urlNavigator->setLocationUrl(newUrl);
         if (m_searchBar && !Search::isSupportedSearchScheme(newUrl.scheme())) {
@@ -891,34 +898,46 @@ void DolphinViewContainer::slotUrlNavigatorLocationAboutToBeChanged(const QUrl &
     saveViewState();
 }
 
-void DolphinViewContainer::slotUrlNavigatorLocationChanged(const QUrl &url)
+bool DolphinViewContainer::isAddressLocked() const
 {
-    // Keep the original view untouched. Wait until the navigator's synchronous
-    // notifications finish before restoring its address and opening another tab.
-    bool locked = false;
     for (auto *parent = parentWidget(); parent; parent = parent->parentWidget()) {
         if (parent->property("neoAddressLocked").toBool()) {
-            locked = true;
-            break;
+            return true;
         }
     }
-    if (locked && isActive() && url != m_view->url() && KProtocolManager::supportsListing(url)) {
-        if (m_addressNavigationPending) return;
-        m_addressNavigationPending = true;
-        const QUrl target = url;
-        QTimer::singleShot(0, this, [this, target] {
-            const QUrl original = m_view->url();
-            {
-                const QSignalBlocker block(m_urlNavigator.get());
-                m_urlNavigator->setLocationUrl(original);
-            }
-            if (m_urlNavigatorConnected) {
-                const QSignalBlocker block(m_urlNavigatorConnected.data());
-                m_urlNavigatorConnected->setLocationUrl(original);
-            }
-            m_addressNavigationPending = false;
-            if (isActive()) Q_EMIT activeTabRequested(target);
-        });
+    return false;
+}
+
+void DolphinViewContainer::queueLockedNavigation(const QUrl &target)
+{
+    if (m_addressNavigationPending) {
+        return;
+    }
+    m_addressNavigationPending = true;
+    const QUrl original = m_view->url();
+    QTimer::singleShot(0, this, [this, target, original] {
+        const QUrl current = m_view->url();
+        if (m_urlNavigator->locationUrl() != current) {
+            const QSignalBlocker block(m_urlNavigator.get());
+            m_urlNavigator->setLocationUrl(current);
+        }
+        if (m_urlNavigatorConnected && m_urlNavigatorConnected->locationUrl() != current) {
+            const QSignalBlocker block(m_urlNavigatorConnected.data());
+            m_urlNavigatorConnected->setLocationUrl(current);
+        }
+        m_addressNavigationPending = false;
+        // Do not dispatch a stale request after switching tabs, unlocking,
+        // or an actual KIO redirection of the original directory.
+        if (isActive() && isAddressLocked() && current == original) {
+            Q_EMIT activeTabRequested(target);
+        }
+    });
+}
+
+void DolphinViewContainer::slotUrlNavigatorLocationChanged(const QUrl &url)
+{
+    if (isAddressLocked() && isActive() && url != m_view->url() && KProtocolManager::supportsListing(url)) {
+        queueLockedNavigation(url);
         return;
     }
 

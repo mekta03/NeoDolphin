@@ -248,6 +248,7 @@ public Q_SLOTS:
      */
     void setUrl(const QUrl &url);
     bool addressNavigationPending() const { return m_addressNavigationPending; }
+    bool isAddressLocked() const;
 
     /**
      * Popups the filter bar above the status bar if \a visible is true.
@@ -487,6 +488,7 @@ protected:
     bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
+    void queueLockedNavigation(const QUrl &target);
     bool m_addressNavigationPending = false;
     QGridLayout *m_topLayout;
 

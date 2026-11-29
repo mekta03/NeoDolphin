@@ -11,6 +11,7 @@
 #include "dolphintabpage.h"
 #include "dolphintabwidget.h"
 #include "dolphinviewcontainer.h"
+#include "dolphinurlnavigator.h"
 #include "kitemviews/kfileitemmodel.h"
 #include "kitemviews/kfileitemmodelrolesupdater.h"
 #include "kitemviews/kitemlistcontainer.h"
@@ -598,6 +599,76 @@ void DolphinMainWindowTest::testNeoWorkspaceRoundTrip()
     tabs->openNewActivatedTab(beta);
     QVERIFY(tabs->initializeWorkspaces());
     checkWorkspaceA(tabs);
+
+    // Moving a pinned, locked tab must commit both workspace groups immediately.
+    tabs->transferTabToWorkspace(tabs->tabPageAt(0), QStringLiteral("missing"));
+    QCOMPARE(tabs->count(), 2);
+    tabs->transferTabToWorkspace(tabs->tabPageAt(0), QStringLiteral("b"));
+    QCOMPARE(tabs->count(), 1);
+    QCOMPARE(tabs->currentTabPage()->activeViewContainer()->url(), beta);
+    {
+        KConfig config(QStringLiteral("dolphin-workspacesrc"), KConfig::SimpleConfig);
+        auto a = config.group(QStringLiteral("a"));
+        auto b = config.group(QStringLiteral("b"));
+        QCOMPARE(a.readEntry("Tab Count", -1), 1);
+        QCOMPARE(a.readEntry("Active Tab Index", -1), 0);
+        QVERIFY(!a.hasKey("Tab Data 1"));
+        QCOMPARE(b.readEntry("Tab Count", -1), 2);
+        QVERIFY(b.readEntry("Custom Pin 1", false));
+        QVERIFY(b.readEntry("Custom Lock 1", false));
+        QCOMPARE(b.readEntry("Custom Color 1", QString()), QStringLiteral("#4488bb"));
+    }
+    // Moving the last tab leaves an empty saved workspace and a live home tab.
+    tabs->transferTabToWorkspace(tabs->currentTabPage(), QStringLiteral("b"));
+    QCOMPARE(tabs->count(), 1);
+    QCOMPARE(tabs->currentTabPage()->activeViewContainer()->url(), QUrl::fromLocalFile(home));
+    {
+        KConfig config(QStringLiteral("dolphin-workspacesrc"), KConfig::SimpleConfig);
+        QCOMPARE(config.group(QStringLiteral("a")).readEntry("Tab Count", -1), 0);
+        QCOMPARE(config.group(QStringLiteral("b")).readEntry("Tab Count", -1), 3);
+    }
+    tabs->switchWorkspace(QStringLiteral("b"));
+    QCOMPARE(tabs->count(), 3);
+    QCOMPARE(tabs->tabPageAt(0)->activeViewContainer()->url(), alpha);
+    QVERIFY(tabs->tabPageAt(0)->property("neoAddressLocked").toBool());
+
+    // Exercise real navigation after restoring the locked tab, not just metadata.
+    m_mainWindow->show();
+    auto *lockedPage = tabs->tabPageAt(0);
+    tabs->setCurrentWidget(lockedPage);
+    auto *lockedView = lockedPage->activeViewContainer();
+    QTRY_VERIFY(lockedView->isActive());
+    QVERIFY(lockedView->isAddressLocked());
+    const int initialCount = tabs->count();
+    const int historySize = lockedView->urlNavigatorInternalWithHistory()->historySize();
+    const int historyIndex = lockedView->urlNavigatorInternalWithHistory()->historyIndex();
+    m_mainWindow->changeUrl(beta);
+    QVERIFY(lockedView->addressNavigationPending());
+    // A second synchronous request must not overwrite the first one.
+    m_mainWindow->changeUrl(QUrl::fromLocalFile(home));
+    QTRY_COMPARE(tabs->count(), initialCount + 1);
+    QCOMPARE(tabs->currentTabPage()->activeViewContainer()->url(), beta);
+    QCOMPARE(lockedView->url(), alpha);
+    QCOMPARE(lockedView->urlNavigatorInternalWithHistory()->historySize(), historySize);
+    QCOMPARE(lockedView->urlNavigatorInternalWithHistory()->historyIndex(), historyIndex);
+    QVERIFY(!lockedView->addressNavigationPending());
+
+    tabs->setCurrentWidget(lockedPage);
+    QTRY_VERIFY(lockedView->isActive());
+    QVERIFY(lockedView->urlNavigator());
+    lockedView->urlNavigator()->setLocationUrl(beta);
+    QTRY_COMPARE(tabs->count(), initialCount + 2);
+    QCOMPARE(tabs->currentTabPage()->activeViewContainer()->url(), beta);
+    QCOMPARE(lockedView->url(), alpha);
+    QCOMPARE(lockedView->urlNavigatorInternalWithHistory()->locationUrl(), alpha);
+
+    tabs->setCurrentWidget(lockedPage);
+    QTRY_VERIFY(lockedView->isActive());
+    m_mainWindow->actionCollection()->action(KStandardAction::name(KStandardAction::Up))->trigger();
+    QTRY_COMPARE(tabs->count(), initialCount + 3);
+    QVERIFY(tabs->currentTabPage()->activeViewContainer()->url().matches(QUrl::fromLocalFile(home), QUrl::StripTrailingSlash));
+    QCOMPARE(lockedView->url(), alpha);
+    QVERIFY(lockedView->isAddressLocked());
 }
 
 void DolphinMainWindowTest::testNewFileMenuEnabled_data()

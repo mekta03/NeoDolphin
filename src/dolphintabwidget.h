@@ -303,6 +303,8 @@ private:
     const std::optional<const ViewIndex> viewShowingItem(const QUrl &item) const;
 
 private:
+    friend class DolphinMainWindowTest;
+    void writeWorkspaceGroup(KConfigGroup &group, int excludedIndex = -1) const;
     void switchWorkspace(const QString &id);
     void restoreWorkspace(const QString &id);
     void refreshWorkspaceSelector();

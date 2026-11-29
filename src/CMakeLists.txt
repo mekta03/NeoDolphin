@@ -510,7 +510,7 @@ if (HAVE_KUSERFEEDBACK)
 endif()
 
 add_executable(dolphin)
-target_compile_definitions(dolphin PRIVATE NEODOLPHIN_VERSION="1.0.0-rc1.3")
+target_compile_definitions(dolphin PRIVATE NEODOLPHIN_VERSION="1.0.0")
 
 qt_add_resources(dolphin neodolphin_branding
     PREFIX "/neodolphin"

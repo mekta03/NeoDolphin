@@ -315,21 +315,27 @@ bool DolphinTabWidget::initializeWorkspaces()
     return restored;
 }
 
-bool DolphinTabWidget::saveWorkspace()
+void DolphinTabWidget::writeWorkspaceGroup(KConfigGroup &group, int excludedIndex) const
 {
-    if (!m_workspaceLock || m_workspaceRestoring || m_workspaceId.isEmpty() || !count() || count() > 1000) {
-        return false;
-    }
-    KConfig config(QStringLiteral("dolphin-workspacesrc"), KConfig::SimpleConfig);
-    KConfigGroup group(&config, m_workspaceId);
     const int oldCount = group.readEntry("Tab Count", 0);
-    saveProperties(group);
+    const int remaining = count() - (excludedIndex >= 0 ? 1 : 0);
+    int active = currentIndex();
+    if (excludedIndex >= 0 && active >= excludedIndex) {
+        if (active > excludedIndex) --active;
+        else active = qMin(active, remaining - 1);
+    }
+    group.writeEntry("Tab Count", remaining);
+    group.writeEntry("Active Tab Index", qMax(0, active));
+    int outputIndex = 0;
     for (int i = 0; i < count(); ++i) {
+        if (i == excludedIndex) continue;
         const auto meta = tabBar()->tabData(i).toMap();
-        group.writeEntry(QStringLiteral("Custom Pin %1").arg(i), meta.value(QStringLiteral("pin")).toBool());
-        group.writeEntry(QStringLiteral("Custom Lock %1").arg(i), meta.value(QStringLiteral("pin")).toBool() && meta.value(QStringLiteral("lock")).toBool());
-        group.writeEntry(QStringLiteral("Custom Color %1").arg(i), meta.value(QStringLiteral("color")).toString());
-        group.writeEntry(QStringLiteral("Custom Group %1").arg(i), meta.value(QStringLiteral("group")).toString());
+        group.writeEntry(QStringLiteral("Tab Data %1").arg(outputIndex), tabPageAt(i)->saveState());
+        group.writeEntry(QStringLiteral("Custom Pin %1").arg(outputIndex), meta.value(QStringLiteral("pin")).toBool());
+        group.writeEntry(QStringLiteral("Custom Lock %1").arg(outputIndex), meta.value(QStringLiteral("pin")).toBool() && meta.value(QStringLiteral("lock")).toBool());
+        group.writeEntry(QStringLiteral("Custom Color %1").arg(outputIndex), meta.value(QStringLiteral("color")).toString());
+        group.writeEntry(QStringLiteral("Custom Group %1").arg(outputIndex), meta.value(QStringLiteral("group")).toString());
+        ++outputIndex;
     }
     group.writeEntry("Group Order", m_groupOrder);
     group.writeEntry("Group Icon Names", m_groupIcons.keys());
@@ -339,14 +345,27 @@ bool DolphinTabWidget::saveWorkspace()
     group.writeEntry("Collapsed Groups", collapsed);
     group.writeEntry("Group Color Names", m_groupColors.keys());
     group.writeEntry("Group Colors", m_groupColors.values());
-    for (int i = count(); i < oldCount; ++i) {
+    for (int i = remaining; i < oldCount; ++i) {
         group.deleteEntry(QStringLiteral("Tab Data ") + QString::number(i));
         for (const auto &key : {QStringLiteral("Custom Pin %1"), QStringLiteral("Custom Lock %1"), QStringLiteral("Custom Color %1"), QStringLiteral("Custom Group %1")}) {
             group.deleteEntry(key.arg(i));
         }
     }
+}
+
+bool DolphinTabWidget::saveWorkspace()
+{
+    if (!m_workspaceLock || m_workspaceRestoring || m_workspaceId.isEmpty() || !count() || count() > 1000) {
+        return false;
+    }
+    KConfig config(QStringLiteral("dolphin-workspacesrc"), KConfig::SimpleConfig);
+    KConfigGroup group(&config, m_workspaceId);
+    writeWorkspaceGroup(group);
     config.group(QStringLiteral("Workspaces")).writeEntry("Active", m_workspaceId);
-    if (!config.sync()) return false;
+    if (!config.sync()) {
+        config.markAsClean(); // Do not retry a failed transaction in the destructor.
+        return false;
+    }
     {
         // One consistent snapshot per day; keep the most recent 30 days with activity.
         const QString base = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
@@ -529,6 +548,14 @@ void DolphinTabWidget::switchWorkspace(const QString &id)
         QMessageBox::warning(this, windowTitle(), workspaceText("Cannot save current workspace. Switching cancelled.", "Не удалось сохранить текущее пространство. Переключение отменено."));
         return;
     }
+    // Persist the selected workspace before discarding the current live tabs.
+    KConfig selection(QStringLiteral("dolphin-workspacesrc"), KConfig::SimpleConfig);
+    selection.group(QStringLiteral("Workspaces")).writeEntry("Active", id);
+    if (!selection.sync()) {
+        selection.markAsClean();
+        QMessageBox::warning(this, windowTitle(), workspaceText("Cannot save workspace selection. Switching cancelled.", "Не удалось сохранить выбор пространства. Переключение отменено."));
+        return;
+    }
     m_workspaceId = id;
     restoreWorkspace(id);
     // The workspace list and icons have not changed. Keep the existing widgets
@@ -537,7 +564,6 @@ void DolphinTabWidget::switchWorkspace(const QString &id)
         auto *button = qobject_cast<QToolButton *>(m_workspaceButtonsLayout->itemAt(i)->widget());
         if (button) button->setChecked(button->property("neoWorkspaceDropId").toString() == m_workspaceId);
     }
-    saveWorkspace();
 }
 
 void DolphinTabWidget::chooseWorkspaceIcon(const QString &id)
@@ -1240,7 +1266,7 @@ void DolphinTabWidget::advancedTabMenu(int index, const QPoint &position)
 
 void DolphinTabWidget::transferTabToWorkspace(DolphinTabPage *page, const QString &id)
 {
-    if (!m_workspaceLock || !page || indexOf(page) < 0 || id.isEmpty() || id == m_workspaceId) return;
+    if (!m_workspaceLock || m_workspaceRestoring || !page || indexOf(page) < 0 || id.isEmpty() || id == m_workspaceId || count() > 1000) return;
     KConfig config(QStringLiteral("dolphin-workspacesrc"), KConfig::SimpleConfig);
     if (!config.group(QStringLiteral("Workspaces")).readEntry("Ids", QStringList()).contains(id)) return;
     const auto meta = tabBar()->tabData(indexOf(page)).toMap();
@@ -1254,16 +1280,22 @@ void DolphinTabWidget::transferTabToWorkspace(DolphinTabPage *page, const QStrin
     dest.writeEntry(QStringLiteral("Custom Color %1").arg(n), meta.value(QStringLiteral("color")).toString());
     dest.writeEntry(QStringLiteral("Custom Group %1").arg(n), meta.value(QStringLiteral("group")).toString());
     dest.writeEntry("Tab Count", n + 1);
+    // Source and destination belong to the same KConfig file. Commit both
+    // before removing the live page; a failed write leaves the UI untouched.
+    auto source = config.group(m_workspaceId);
+    writeWorkspaceGroup(source, indexOf(page));
+    config.group(QStringLiteral("Workspaces")).writeEntry("Active", m_workspaceId);
     if (!config.sync()) {
+        config.markAsClean();
         QMessageBox::warning(this, windowTitle(), workspaceText("Could not save destination.", "Не удалось сохранить пространство назначения."));
         return;
     }
     if (count() == 1) createTab(QUrl::fromLocalFile(QDir::homePath()), QUrl(), NewTabPosition::AtEnd);
     const int index = indexOf(page);
-    tabBar()->setTabData(index, QVariant());
-    closeTab(index);
+    // A move is not a close: do not add the page to recently closed tabs.
+    removeTab(index);
+    page->deleteLater();
     applyGroupVisibility();
-    saveWorkspace();
 }
 
 void DolphinTabWidget::workspaceBackup(bool importing, const QString &snapshotPath)

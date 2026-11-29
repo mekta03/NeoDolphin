@@ -16,9 +16,9 @@ An independent, workspace-oriented fork of [KDE Dolphin](https://invent.kde.org/
 - Workspace import/export and daily session backups.
 - Separate launcher, configuration profile and D-Bus namespace; optional default directory handler.
 
-## Preview status
+## Release 1.0.0
 
-Release candidate 1.0.0-rc1.3. The previous RC1.2 standalone RPM was exercised on Fedora 44 KDE. This update requires regression testing; automated tests and public release readiness are not yet confirmed. See [RPM build notes](packaging/rpm/README.md).
+First public release, targeted at Fedora 44 KDE Plasma. The RC1.2 standalone RPM and subsequent NeoDolphin regression tests were tested by the maintainer. Build and verify the final RPM before distribution. Other distributions, clean installations without Dolphin, and the full upstream test suite are not yet validated. External Dolphin VCS plugins and upstream translation/service integration are not included in this standalone package. See [RPM build notes](packaging/rpm/README.md).
 
 ## Quick start
 

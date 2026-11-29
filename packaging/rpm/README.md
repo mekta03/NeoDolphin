@@ -1,4 +1,4 @@
-# Local Fedora RPM release candidate
+# Fedora RPM 1.0.0
 
 This package builds only the executable and its two renamed private libraries.
 Never use the unrestricted upstream CMake install. No upstream plugin, service,
@@ -10,7 +10,7 @@ service-menu installation need verification when Dolphin is absent.
 Install prerequisites with `sudo dnf builddep dolphin` and
 `sudo dnf install rpm-build cmake ninja-build gcc-c++ desktop-file-utils binutils`.
 Review the transaction. Commit the packaging patch and run
-`bash packaging/rpm/build.sh`. This is a local RC, not a complete Fedora spec
+`bash packaging/rpm/build.sh`. This is a local Fedora packaging recipe, not a complete Fedora spec
 for a clean buildroot; explicit dependency and license audits remain pending.
 
 Inspect `rpm -qpl` and `rpm -qpR` before installing the binary RPM. Do not install

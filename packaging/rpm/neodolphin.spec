@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 Name:           neodolphin
 Version:        1.0.0
-Release:        0.3.rc1%{?dist}
-Summary:        Workspace-oriented KDE Dolphin fork (release candidate)
+Release:        1%{?dist}
+Summary:        Workspace-oriented KDE Dolphin fork
 # Preliminary source license inventory; review before public distribution.
 License:        GPL-2.0-or-later AND GPL-2.0-only AND GPL-3.0-only AND LGPL-2.0-or-later AND LGPL-2.0-only AND LGPL-2.1-only AND LGPL-3.0-only AND MIT AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0
 Source0:        %{name}-%{version}.tar.gz
@@ -13,7 +13,7 @@ BuildRequires:  extra-cmake-modules >= 6.23
 BuildRequires:  desktop-file-utils
 BuildRequires:  binutils
 Requires:       bash
-# Local RC: install the matching Fedora Dolphin build dependencies via dnf builddep dolphin.
+# Local Fedora build: install the matching Fedora Dolphin build dependencies via dnf builddep dolphin.
 # The complete explicit BuildRequires inventory is a public-release prerequisite.
 
 %description

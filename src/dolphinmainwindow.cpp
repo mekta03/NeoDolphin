@@ -1029,6 +1029,12 @@ void DolphinMainWindow::slotGoBack(QAction *action)
 {
     int gotoIndex = action->data().value<int>();
     const KUrlNavigator *urlNavigator = m_activeViewContainer->urlNavigatorInternalWithHistory();
+    if (m_activeViewContainer->isAddressLocked()) {
+        if (!m_activeViewContainer->addressNavigationPending() && gotoIndex >= 0 && gotoIndex < urlNavigator->historySize()) {
+            openNewTabAndActivate(urlNavigator->locationUrl(gotoIndex));
+        }
+        return;
+    }
     for (int i = gotoIndex - urlNavigator->historyIndex(); i > 0; --i) {
         goBack();
     }
@@ -1058,6 +1064,12 @@ void DolphinMainWindow::slotGoForward(QAction *action)
 {
     int gotoIndex = action->data().value<int>();
     const KUrlNavigator *urlNavigator = m_activeViewContainer->urlNavigatorInternalWithHistory();
+    if (m_activeViewContainer->isAddressLocked()) {
+        if (!m_activeViewContainer->addressNavigationPending() && gotoIndex >= 0 && gotoIndex < urlNavigator->historySize()) {
+            openNewTabAndActivate(urlNavigator->locationUrl(gotoIndex));
+        }
+        return;
+    }
     for (int i = urlNavigator->historyIndex() - gotoIndex; i > 0; --i) {
         goForward();
     }
@@ -1260,6 +1272,15 @@ void DolphinMainWindow::slotPlacesPanelVisibilityChanged(bool visible)
 void DolphinMainWindow::goBack()
 {
     DolphinUrlNavigator *urlNavigator = m_activeViewContainer->urlNavigatorInternalWithHistory();
+    if (m_activeViewContainer->addressNavigationPending()) return;
+    if (m_activeViewContainer->isAddressLocked()) {
+        int index = urlNavigator->historyIndex() + 1;
+        if (index < urlNavigator->historySize()) {
+            if (urlNavigator->locationState(index).isEmpty() && index + 1 < urlNavigator->historySize()) ++index;
+            openNewTabAndActivate(urlNavigator->locationUrl(index));
+        }
+        return;
+    }
     urlNavigator->goBack();
 
     if (urlNavigator->locationState().isEmpty()) {
@@ -1271,16 +1292,33 @@ void DolphinMainWindow::goBack()
 
 void DolphinMainWindow::goForward()
 {
-    m_activeViewContainer->urlNavigatorInternalWithHistory()->goForward();
+    if (m_activeViewContainer->addressNavigationPending()) return;
+    auto *navigator = m_activeViewContainer->urlNavigatorInternalWithHistory();
+    if (m_activeViewContainer->isAddressLocked()) {
+        const int index = navigator->historyIndex() - 1;
+        if (index >= 0) openNewTabAndActivate(navigator->locationUrl(index));
+        return;
+    }
+    navigator->goForward();
 }
 
 void DolphinMainWindow::goUp()
 {
+    if (m_activeViewContainer->addressNavigationPending()) return;
+    if (m_activeViewContainer->isAddressLocked()) {
+        changeUrl(KIO::upUrl(m_activeViewContainer->url()));
+        return;
+    }
     m_activeViewContainer->urlNavigatorInternalWithHistory()->goUp();
 }
 
 void DolphinMainWindow::goHome()
 {
+    if (m_activeViewContainer->addressNavigationPending()) return;
+    if (m_activeViewContainer->isAddressLocked()) {
+        changeUrl(Dolphin::homeUrl());
+        return;
+    }
     m_activeViewContainer->urlNavigatorInternalWithHistory()->goHome();
 }
 

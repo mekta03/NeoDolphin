@@ -19,4 +19,10 @@ Development milestones, not a claim of full validation. The project is based on 
 | 0.9.3 | Workspace-state test module and deterministic serialization |
 | 0.9.4 | Documentation, preserved upstream README, bundled preview installer, initial licensing review |
 
-0.9.4 changes documentation and helper scripts only; executable version remains 0.9.1-preview pending release version consolidation.
+## 1.0.0
+
+- Standalone Fedora RPM with isolated profile and private libraries.
+- Separate development D-Bus namespace and profile.
+- Workspace rendering fixes, restored address locking, and regression tests.
+- Hardened session import, workspace transfers and locked-tab navigation.
+- Known limitations: see README and RPM build notes.
