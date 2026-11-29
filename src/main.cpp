@@ -71,10 +71,12 @@ int main(int argc, char **argv)
 
     // The upstream component name is retained for compatibility with existing config/UI files.
     // Do not let an accidental direct launch use the real Dolphin's user profile.
+    bool developmentProfile = false;
     QString profile = QDir::homePath() + QStringLiteral("/.local/share/neodolphin/profile");
 #ifndef NEODOLPHIN_STANDALONE
     // Allow the separate development profile only in non-package builds.
     if (qEnvironmentVariable("NEODOLPHIN_LAUNCHER") == QDir::homePath() + QStringLiteral("/.local/bin/neodolphin-dev")) {
+        developmentProfile = true;
         profile += QStringLiteral("-dev");
     }
 #endif
@@ -112,11 +114,7 @@ int main(int argc, char **argv)
 
     KAboutData aboutData(QStringLiteral("dolphin"),
                          QStringLiteral("NeoDolphin"),
-                         #ifdef NEODOLPHIN_STANDALONE
-                         QStringLiteral("1.0.0-rc1"),
-#else
-                         QStringLiteral("0.9.2-preview"),
-#endif
+                         QStringLiteral(NEODOLPHIN_VERSION) + (developmentProfile ? QStringLiteral("+dev") : QString()),
                          QStringLiteral("Independent KDE Dolphin fork (%1). Vertical tabs, persistent workspaces and tab groups.")
                              .arg(QStringLiteral(DOLPHIN_VERSION_STRING)),
                          KAboutLicense::GPL,
@@ -149,11 +147,12 @@ int main(int argc, char **argv)
     aboutData.addAuthor(i18nc("@info:credit", "Max Blazejak"), i18nc("@info:credit", "Developer"), QStringLiteral("m43ksrocks@gmail.com"));
     aboutData.addAuthor(i18nc("@info:credit", "Michael Austin"), i18nc("@info:credit", "Documentation"), QStringLiteral("tuxedup@users.sourceforge.net"));
 
-    aboutData.setOrganizationDomain(QByteArrayLiteral("neodolphin.local"));
-    aboutData.setDesktopFileName(QStringLiteral("local.neodolphin.dolphin"));
+    const QString desktopName = developmentProfile ? QStringLiteral("local.neodolphin.dev.dolphin") : QStringLiteral("local.neodolphin.dolphin");
+    aboutData.setOrganizationDomain(developmentProfile ? QByteArrayLiteral("dev.neodolphin.local") : QByteArrayLiteral("neodolphin.local"));
+    aboutData.setDesktopFileName(desktopName);
     KAboutData::setApplicationData(aboutData);
-    app.setApplicationDisplayName(QStringLiteral("NeoDolphin"));
-    app.setDesktopFileName(QStringLiteral("local.neodolphin.dolphin"));
+    app.setApplicationDisplayName(developmentProfile ? QStringLiteral("NeoDolphin Dev") : QStringLiteral("NeoDolphin"));
+    app.setDesktopFileName(desktopName);
     app.setWindowIcon(QIcon(QStringLiteral(":/neodolphin/local.neodolphin.dolphin.svg")));
     KCrash::initialize();
 
@@ -274,7 +273,7 @@ int main(int argc, char **argv)
     // 3. There is a session available to restore
     if (app.isSessionRestored() || GeneralSettings::rememberOpenedTabs()) {
         // Get saved state data for the last-closed Dolphin instance
-        const QString serviceName = QStringLiteral("local.neodolphin.dolphin-%1").arg(QCoreApplication::applicationPid());
+        const QString serviceName = dolphinDBusService.serviceName();
         const auto instancesCount = Dolphin::dolphinGuiInstances(serviceName).size();
         if (instancesCount == 1 || (app.isSessionRestored() && instancesCount > 0)) {
             const QString className = KXmlGuiWindow::classNameOfToplevel(1);

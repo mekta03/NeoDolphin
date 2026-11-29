@@ -18,11 +18,11 @@ An independent, workspace-oriented fork of [KDE Dolphin](https://invent.kde.org/
 
 ## Preview status
 
-Documentation milestone 0.9.4; the executable still reports 0.9.1-preview. This is not a stable release. Earlier builds have been exercised on Fedora 44 KDE, but the latest automated tests and full regression suite are not yet confirmed. No supported standalone RPM is available yet.
+Release candidate 1.0.0-rc1.3. The previous RC1.2 standalone RPM was exercised on Fedora 44 KDE. This update requires regression testing; automated tests and public release readiness are not yet confirmed. See [RPM build notes](packaging/rpm/README.md).
 
 ## Quick start
 
-Follow [BUILD.md](BUILD.md). Run `scripts/install.sh install "$PWD"` from Bash only after a successful build. Launch with `~/.local/bin/neodolphin`. Never run the installer as root or use the upstream CMake install target to install this preview. Keep the source/build directory: the launcher references it.
+For the standalone package, follow [RPM build notes](packaging/rpm/README.md) and launch `/usr/bin/neodolphin`. For source builds see [BUILD.md](BUILD.md); its preview installer is legacy and may reject newer version strings. Never run the upstream full CMake install target.
 
 ## License and attribution
 

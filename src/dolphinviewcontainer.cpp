@@ -44,6 +44,7 @@
 #include <QGuiApplication>
 #include <QRegularExpression>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QStyle>
 #include <QTimer>
 #include <QUrl>
@@ -892,6 +893,35 @@ void DolphinViewContainer::slotUrlNavigatorLocationAboutToBeChanged(const QUrl &
 
 void DolphinViewContainer::slotUrlNavigatorLocationChanged(const QUrl &url)
 {
+    // Keep the original view untouched. Wait until the navigator's synchronous
+    // notifications finish before restoring its address and opening another tab.
+    bool locked = false;
+    for (auto *parent = parentWidget(); parent; parent = parent->parentWidget()) {
+        if (parent->property("neoAddressLocked").toBool()) {
+            locked = true;
+            break;
+        }
+    }
+    if (locked && isActive() && url != m_view->url() && KProtocolManager::supportsListing(url)) {
+        if (m_addressNavigationPending) return;
+        m_addressNavigationPending = true;
+        const QUrl target = url;
+        QTimer::singleShot(0, this, [this, target] {
+            const QUrl original = m_view->url();
+            {
+                const QSignalBlocker block(m_urlNavigator.get());
+                m_urlNavigator->setLocationUrl(original);
+            }
+            if (m_urlNavigatorConnected) {
+                const QSignalBlocker block(m_urlNavigatorConnected.data());
+                m_urlNavigatorConnected->setLocationUrl(original);
+            }
+            m_addressNavigationPending = false;
+            if (isActive()) Q_EMIT activeTabRequested(target);
+        });
+        return;
+    }
+
     if (m_urlNavigatorConnected) {
         m_urlNavigatorConnected->slotReturnPressed();
     }

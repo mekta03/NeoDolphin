@@ -247,6 +247,7 @@ public Q_SLOTS:
      * @see DolphinViewContainer::urlNavigator()
      */
     void setUrl(const QUrl &url);
+    bool addressNavigationPending() const { return m_addressNavigationPending; }
 
     /**
      * Popups the filter bar above the status bar if \a visible is true.
@@ -486,6 +487,7 @@ protected:
     bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
+    bool m_addressNavigationPending = false;
     QGridLayout *m_topLayout;
 
     /**

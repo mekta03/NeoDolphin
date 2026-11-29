@@ -205,7 +205,7 @@ void DolphinTabBar::paintEvent(QPaintEvent *event)
         const bool close = GeneralSettings::showCloseButtonOnTabs() && !pinned;
         const QRect textRect = r.adjusted(36, 0, close ? -32 : -8, 0);
         painter.setPen(palette().color(QPalette::WindowText));
-        const QString display = (pinned ? QStringLiteral("◆ ") : QString()) + tabText(i);
+        const QString display = (pinned ? (meta.value(QStringLiteral("lock")).toBool() ? QStringLiteral("🔒 ") : QStringLiteral("◆ ")) : QString()) + tabText(i);
         const QString label = fontMetrics().elidedText(display, elideMode(), qMax(0, textRect.width()));
         painter.drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextShowMnemonic, label);
         if (close && (i == currentIndex() || (underMouse() && r.contains(mapFromGlobal(QCursor::pos()))))) {

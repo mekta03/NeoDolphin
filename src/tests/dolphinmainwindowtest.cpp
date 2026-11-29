@@ -26,6 +26,7 @@
 
 #include <KActionCollection>
 #include <KConfig>
+#include <KConfigGroup>
 #include <KConfigGui>
 #include <KFileItem>
 #include <KProtocolManager>
@@ -34,6 +35,7 @@
 #include <QAccessible>
 #include <QApplication>
 #include <QDomDocument>
+#include <QEvent>
 #include <QFileSystemWatcher>
 #include <QKeySequence>
 #include <QPixmap>
@@ -42,6 +44,8 @@
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTest>
+#include <QTabBar>
+#include <QToolButton>
 #include <QUrlQuery>
 
 #include "testhelpers.h"
@@ -66,6 +70,7 @@ private Q_SLOTS:
     void testUpdateWindowTitleAfterChangingSplitView();
     void testOpenInNewTabTitle();
     void testReuseOpenTabs();
+    void testNeoWorkspaceRoundTrip();
     void testNewFileMenuEnabled_data();
     void testNewFileMenuEnabled();
     void testCreateDirectoryFocus_data();
@@ -505,6 +510,94 @@ void DolphinMainWindowTest::testReuseOpenTabs()
     GeneralSettings::setReuseOpenTabs(false);
     tabs->openNewActivatedTab(temp);
     QCOMPARE(tabs->count(), originalCount + 2);
+}
+
+// Run only through the isolated regression runner, never against a normal profile.
+void DolphinMainWindowTest::testNeoWorkspaceRoundTrip()
+{
+    const QString home = QDir::homePath();
+    if (qEnvironmentVariable("NEO_REGRESSION_HOME") != home
+        || !QStandardPaths::writableLocation(QStandardPaths::ConfigLocation).startsWith(home + QLatin1Char('/'))) {
+        QSKIP("Use scripts/test-neodolphin.sh with a disposable home directory");
+    }
+    GeneralSettings::setCustomTabPosition(2);
+    GeneralSettings::setReuseOpenTabs(false);
+    QVERIFY(QDir().mkpath(home + QStringLiteral("/alpha")));
+    QVERIFY(QDir().mkpath(home + QStringLiteral("/beta")));
+    const auto alpha = QUrl::fromLocalFile(home + QStringLiteral("/alpha"));
+    const auto beta = QUrl::fromLocalFile(home + QStringLiteral("/beta"));
+    auto *tabs = m_mainWindow->findChild<DolphinTabWidget *>("tabWidget");
+    QVERIFY(tabs);
+    tabs->updateTabLayout();
+    tabs->openNewActivatedTab(alpha);
+    const auto alphaState = tabs->currentTabPage()->saveState();
+    tabs->openNewActivatedTab(beta);
+    const auto betaState = tabs->currentTabPage()->saveState();
+    {
+        KConfig config(QStringLiteral("dolphin-workspacesrc"), KConfig::SimpleConfig);
+        auto root = config.group(QStringLiteral("Workspaces"));
+        root.writeEntry("Ids", QStringList{QStringLiteral("a"), QStringLiteral("b")});
+        root.writeEntry("Active", QStringLiteral("a"));
+        auto a = config.group(QStringLiteral("a"));
+        a.writeEntry("Tab Count", 2);
+        a.writeEntry("Tab Data 0", alphaState);
+        a.writeEntry("Tab Data 1", betaState);
+        a.writeEntry("Active Tab Index", 1);
+        a.writeEntry("Custom Pin 0", true);
+        a.writeEntry("Custom Lock 0", true);
+        a.writeEntry("Custom Color 0", QStringLiteral("#4488bb"));
+        a.writeEntry("Custom Group 1", QStringLiteral("Research"));
+        a.writeEntry("Group Order", QStringList{QStringLiteral("Research")});
+        auto b = config.group(QStringLiteral("b"));
+        b.writeEntry("Tab Count", 1);
+        b.writeEntry("Tab Data 0", betaState);
+        QVERIFY(config.sync());
+    }
+    QVERIFY(tabs->initializeWorkspaces());
+    m_mainWindow->show();
+    auto checkWorkspaceA = [&](DolphinTabWidget *widget) {
+        QCOMPARE(widget->count(), 2);
+        QCOMPARE(widget->currentIndex(), 1);
+        QCOMPARE(widget->tabPageAt(0)->activeViewContainer()->url(), alpha);
+        QCOMPARE(widget->tabPageAt(1)->activeViewContainer()->url(), beta);
+        auto *bar = widget->findChild<QTabBar *>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(bar);
+        const auto meta = bar->tabData(0).toMap();
+        QVERIFY(meta.value(QStringLiteral("pin")).toBool());
+        QVERIFY(meta.value(QStringLiteral("lock")).toBool());
+        QVERIFY(widget->tabPageAt(0)->property("neoAddressLocked").toBool());
+        QCOMPARE(meta.value(QStringLiteral("color")).toString(), QStringLiteral("#4488bb"));
+        QCOMPARE(bar->tabData(1).toMap().value(QStringLiteral("group")).toString(), QStringLiteral("Research"));
+    };
+    auto findButton = [](DolphinTabWidget *widget, const QString &id) -> QToolButton * {
+        for (auto *button : widget->findChildren<QToolButton *>()) {
+            if (button->property("neoWorkspaceDropId").toString() == id) return button;
+        }
+        return nullptr;
+    };
+    checkWorkspaceA(tabs);
+    for (int cycle = 0; cycle < 12; ++cycle) {
+        auto *b = findButton(tabs, QStringLiteral("b"));
+        QVERIFY(b);
+        b->click();
+        QCOMPARE(tabs->count(), 1);
+        QCOMPARE(tabs->currentTabPage()->activeViewContainer()->url(), beta);
+        auto *a = findButton(tabs, QStringLiteral("a"));
+        QVERIFY(a);
+        a->click();
+        checkWorkspaceA(tabs);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCoreApplication::processEvents();
+    }
+    QVERIFY(tabs->saveWorkspace());
+    m_mainWindow.reset();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    m_mainWindow.reset(new DolphinMainWindow());
+    tabs = m_mainWindow->findChild<DolphinTabWidget *>("tabWidget");
+    QVERIFY(tabs);
+    tabs->openNewActivatedTab(beta);
+    QVERIFY(tabs->initializeWorkspaces());
+    checkWorkspaceA(tabs);
 }
 
 void DolphinMainWindowTest::testNewFileMenuEnabled_data()

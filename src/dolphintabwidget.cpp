@@ -326,6 +326,7 @@ bool DolphinTabWidget::saveWorkspace()
     for (int i = 0; i < count(); ++i) {
         const auto meta = tabBar()->tabData(i).toMap();
         group.writeEntry(QStringLiteral("Custom Pin %1").arg(i), meta.value(QStringLiteral("pin")).toBool());
+        group.writeEntry(QStringLiteral("Custom Lock %1").arg(i), meta.value(QStringLiteral("pin")).toBool() && meta.value(QStringLiteral("lock")).toBool());
         group.writeEntry(QStringLiteral("Custom Color %1").arg(i), meta.value(QStringLiteral("color")).toString());
         group.writeEntry(QStringLiteral("Custom Group %1").arg(i), meta.value(QStringLiteral("group")).toString());
     }
@@ -339,7 +340,7 @@ bool DolphinTabWidget::saveWorkspace()
     group.writeEntry("Group Colors", m_groupColors.values());
     for (int i = count(); i < oldCount; ++i) {
         group.deleteEntry(QStringLiteral("Tab Data ") + QString::number(i));
-        for (const auto &key : {QStringLiteral("Custom Pin %1"), QStringLiteral("Custom Color %1"), QStringLiteral("Custom Group %1")}) {
+        for (const auto &key : {QStringLiteral("Custom Pin %1"), QStringLiteral("Custom Lock %1"), QStringLiteral("Custom Color %1"), QStringLiteral("Custom Group %1")}) {
             group.deleteEntry(key.arg(i));
         }
     }
@@ -417,6 +418,7 @@ void DolphinTabWidget::restoreWorkspace(const QString &id)
         const int index = indexOf(page);
         QVariantMap meta;
         meta.insert(QStringLiteral("pin"), group.readEntry(QStringLiteral("Custom Pin %1").arg(i), false));
+        meta.insert(QStringLiteral("lock"), group.readEntry(QStringLiteral("Custom Lock %1").arg(i), false));
         meta.insert(QStringLiteral("color"), group.readEntry(QStringLiteral("Custom Color %1").arg(i), QString()));
         meta.insert(QStringLiteral("group"), group.readEntry(QStringLiteral("Custom Group %1").arg(i), QString()));
         tabBar()->setTabData(index, meta);
@@ -669,6 +671,8 @@ void DolphinTabWidget::applyGroupVisibility()
         auto meta = old;
         for (const auto &key : {"_header", "_headerOnly", "_pinnedHeader", "_collapsed", "_count", "_groupColor", "_groupIcon"}) meta.remove(QString::fromLatin1(key));
         const bool pin = meta.value(QStringLiteral("pin")).toBool();
+        if (!pin) meta.remove(QStringLiteral("lock"));
+        tabPageAt(i)->setProperty("neoAddressLocked", pin && meta.value(QStringLiteral("lock")).toBool());
         const auto group = meta.value(QStringLiteral("group")).toString();
         const bool collapsed = m_collapsedGroups.contains(group);
         if (!pin && m_groupColors.contains(group)) meta.insert(QStringLiteral("_groupColor"), m_groupColors.value(group));
@@ -1163,6 +1167,10 @@ void DolphinTabWidget::advancedTabMenu(int index, const QPoint &position)
     auto *pin = menu.addAction(workspaceText("Pin tab", "Закрепить вкладку"));
     pin->setCheckable(true);
     pin->setChecked(meta.value(QStringLiteral("pin")).toBool());
+    auto *lock = menu.addAction(workspaceText("Lock tab address", "Заблокировать адрес вкладки"));
+    lock->setCheckable(true);
+    lock->setEnabled(pin->isChecked());
+    lock->setChecked(pin->isChecked() && meta.value(QStringLiteral("lock")).toBool());
     auto *color = menu.addAction(workspaceText("Tab color…", "Цвет вкладки…"));
     auto *clear = menu.addAction(workspaceText("Reset color", "Сбросить цвет"));
     auto *groupAction = menu.addAction(workspaceText("New group…", "Новая группа…"));
@@ -1189,12 +1197,16 @@ void DolphinTabWidget::advancedTabMenu(int index, const QPoint &position)
     if (index < 0) return;
     if (selected == pin) {
         meta.insert(QStringLiteral("pin"), pin->isChecked());
+        if (!pin->isChecked()) meta.remove(QStringLiteral("lock"));
         tabBar()->setTabData(index, meta);
         if (pin->isChecked()) {
             int target = 0;
             while (target < index && tabBar()->tabData(target).toMap().value(QStringLiteral("pin")).toBool()) ++target;
             tabBar()->moveTab(index, target);
         }
+    } else if (selected == lock) {
+        meta.insert(QStringLiteral("lock"), lock->isChecked());
+        tabBar()->setTabData(index, meta);
     } else if (selected == color) {
         const QColor chosen = QColorDialog::getColor(QColor(meta.value(QStringLiteral("color"), QStringLiteral("#4488bb")).toString()), this);
         if (!chosen.isValid() || !page || indexOf(page) < 0) return;
@@ -1237,6 +1249,7 @@ void DolphinTabWidget::transferTabToWorkspace(DolphinTabPage *page, const QStrin
     if (n < 0 || n >= 1000) return;
     dest.writeEntry(QStringLiteral("Tab Data %1").arg(n), page->saveState());
     dest.writeEntry(QStringLiteral("Custom Pin %1").arg(n), meta.value(QStringLiteral("pin")).toBool());
+    dest.writeEntry(QStringLiteral("Custom Lock %1").arg(n), meta.value(QStringLiteral("pin")).toBool() && meta.value(QStringLiteral("lock")).toBool());
     dest.writeEntry(QStringLiteral("Custom Color %1").arg(n), meta.value(QStringLiteral("color")).toString());
     dest.writeEntry(QStringLiteral("Custom Group %1").arg(n), meta.value(QStringLiteral("group")).toString());
     dest.writeEntry("Tab Count", n + 1);
@@ -1821,7 +1834,7 @@ void DolphinTabWidget::detachTab(int index)
     args << QStringLiteral("--new-window");
 
     KIO::CommandLauncherJob *job = new KIO::CommandLauncherJob("dolphin", args, this);
-    job->setDesktopName(QStringLiteral("local.neodolphin.dolphin"));
+    job->setDesktopName(QGuiApplication::desktopFileName());
     job->start();
 
     closeTab(index);

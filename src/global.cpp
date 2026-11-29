@@ -20,6 +20,12 @@
 
 #include <QApplication>
 
+QString Dolphin::neoServiceNamespace()
+{
+    return QCoreApplication::organizationDomain() == QStringLiteral("dev.neodolphin.local")
+        ? QStringLiteral("local.neodolphin.dev") : QStringLiteral("local.neodolphin");
+}
+
 QList<QUrl> Dolphin::validateUris(const QStringList &uriList)
 {
     const QString currentDir = QDir::currentPath();
@@ -143,7 +149,8 @@ bool Dolphin::attachToExistingInstance(const QList<QUrl> &inputUrls,
 QVector<QPair<QSharedPointer<OrgKdeDolphinMainWindowInterface>, QStringList>> Dolphin::dolphinGuiInstances(const QString &preferredService)
 {
     QVector<QPair<QSharedPointer<OrgKdeDolphinMainWindowInterface>, QStringList>> dolphinInterfaces;
-    if (!preferredService.isEmpty()) {
+    const QString pattern = neoServiceNamespace() + QStringLiteral(".dolphin-");
+    if (preferredService.startsWith(pattern)) {
         QSharedPointer<OrgKdeDolphinMainWindowInterface> preferredInterface(
             new OrgKdeDolphinMainWindowInterface(preferredService, QStringLiteral("/dolphin/Dolphin_1"), QDBusConnection::sessionBus()));
         if (preferredInterface->isValid() && !preferredInterface->lastError().isValid()) {
@@ -155,7 +162,6 @@ QVector<QPair<QSharedPointer<OrgKdeDolphinMainWindowInterface>, QStringList>> Do
     QDBusConnectionInterface *sessionInterface = QDBusConnection::sessionBus().interface();
     const QStringList dbusServices = sessionInterface ? sessionInterface->registeredServiceNames().value() : QStringList();
     // Don't match the service without trailing "-" (unique instance)
-    const QString pattern = QStringLiteral("local.neodolphin.dolphin-");
     // Don't match the pid without leading "-"
     const QString myPid = QLatin1Char('-') + QString::number(QCoreApplication::applicationPid());
     for (const QString &service : dbusServices) {

@@ -372,7 +372,9 @@ void DolphinMainWindow::changeUrl(const QUrl &url)
         return;
     }
 
+    if (m_activeViewContainer->addressNavigationPending()) return;
     m_activeViewContainer->setUrl(url);
+    if (m_activeViewContainer->addressNavigationPending()) return;
     updateFileAndEditActions();
     updatePasteAction();
     updateViewActions();

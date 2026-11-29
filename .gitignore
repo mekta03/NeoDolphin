@@ -29,3 +29,10 @@ apidocs
 doxygen.log
 .directory
 .cmake/
+
+# NeoDolphin local development artifacts
+/heaptrack.*
+/build-tests/
+/build-*/
+__pycache__/
+*.pyc

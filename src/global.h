@@ -16,6 +16,9 @@ class OrgKdeDolphinMainWindowInterface;
 
 namespace Dolphin
 {
+// Keep service discovery within the active NeoDolphin profile.
+QString neoServiceNamespace();
+
 QList<QUrl> validateUris(const QStringList &uriList);
 
 /**
