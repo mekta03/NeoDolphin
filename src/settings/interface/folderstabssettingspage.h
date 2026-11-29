@@ -17,6 +17,7 @@ class QComboBox;
 class QLineEdit;
 class QLabel;
 class QRadioButton;
+class QSpinBox;
 
 /**
  * @brief Tab page for the 'Behavior' settings of the Dolphin settings dialog.
@@ -56,6 +57,9 @@ private:
     QLineEdit *m_homeUrl;
     QRadioButton *m_rememberOpenedTabsRadioButton;
 
+    QComboBox *m_customTabPosition;
+    QSpinBox *m_verticalTabWidth;
+    QCheckBox *m_reuseOpenTabs;
     QCheckBox* m_alwaysShowTabBar;
     QCheckBox* m_showCloseButtonOnTabs;
 

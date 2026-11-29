@@ -7,16 +7,25 @@
 #ifndef DOLPHIN_TAB_WIDGET_H
 #define DOLPHIN_TAB_WIDGET_H
 
+#include <QSet>
+#include <QMap>
+#include <QStringList>
+
 #include "dolphinnavigatorswidgetaction.h"
 #include "dolphintabpage.h"
 
 #include <QTabWidget>
+#include <QLockFile>
+#include <memory>
 #include <QUrl>
 
 #include <optional>
 
 class DolphinViewContainer;
 class KConfigGroup;
+class QHBoxLayout;
+class QListWidget;
+class QTimer;
 
 class DolphinTabWidget : public QTabWidget
 {
@@ -28,6 +37,9 @@ public:
      *                         to the active tabPage.
      */
     explicit DolphinTabWidget(DolphinNavigatorsWidgetAction *navigatorsWidget, QWidget *parent);
+
+    bool initializeWorkspaces();
+    bool saveWorkspace();
 
     /**
      * Where a newly opened tab should be placed.
@@ -68,6 +80,7 @@ public:
      * the given Dolphin settings.
      */
     void refreshViews();
+    void updateTabLayout();
 
     /**
      * Update the name of the tab with the index \a index.
@@ -240,6 +253,8 @@ private Q_SLOTS:
     void renameTab(int index, const QString &label);
 
 protected:
+    bool event(QEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void tabInserted(int index) override;
     void tabRemoved(int index) override;
 
@@ -288,6 +303,46 @@ private:
     const std::optional<const ViewIndex> viewShowingItem(const QUrl &item) const;
 
 private:
+    void switchWorkspace(const QString &id);
+    void restoreWorkspace(const QString &id);
+    void refreshWorkspaceSelector();
+    void manageWorkspaces();
+    void chooseWorkspaceIcon(const QString &id);
+    void transferTabToWorkspace(DolphinTabPage *page, const QString &id);
+    QPointer<DolphinTabPage> m_organizationDragPage;
+    void advancedTabMenu(int index, const QPoint &position);
+    void applyGroupVisibility();
+    void groupHeaderMenu(const QString &name, const QPoint &position);
+    void scheduleGroupLayout();
+    bool m_groupLayoutPending = false;
+    bool m_groupLayoutRunning = false;
+    void manageTabGroups();
+    void createTabGroup();
+    QStringList m_groupOrder;
+    QMap<QString, QString> m_groupIcons;
+    void searchTabs();
+    void showWorkspaceOverview();
+    void populateWorkspaceTabs(QListWidget *list);
+    bool activateWorkspaceTab(const QString &id, int index, const QUrl &url);
+    bool createWorkspace();
+    void workspaceBackup(bool importing, const QString &snapshotPath = QString());
+    QSet<QString> m_collapsedGroups;
+    QMap<QString, QString> m_groupColors;
+    QHBoxLayout *m_workspaceButtonsLayout = nullptr;
+    QWidget *m_workspaceControls = nullptr;
+    QTimer *m_workspaceTimer = nullptr;
+    std::unique_ptr<QLockFile> m_workspaceLock;
+    QString m_workspaceId;
+    bool m_workspaceRestoring = false;
+    void scheduleVerticalLayout();
+    void layoutVerticalControls();
+    QWidget *m_verticalHeader = nullptr;
+    QWidget *m_verticalGrip = nullptr;
+    bool m_verticalLayoutPending = false;
+    bool m_resizingVerticalTabs = false;
+    int m_resizeStartX = 0;
+    int m_resizeStartWidth = 0;
+    DolphinTabPage *createTab(const QUrl &primaryUrl, const QUrl &secondaryUrl, NewTabPosition position);
     QPointer<DolphinTabPage> m_lastViewedTab;
     QPointer<DolphinNavigatorsWidgetAction> m_navigatorsWidget;
 };

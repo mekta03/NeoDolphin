@@ -10,6 +10,7 @@
  */
 
 #include "placespanel.h"
+#include "dolphindockwidget.h"
 
 #include "dolphin_generalsettings.h"
 #include "dolphin_placespanelsettings.h"
@@ -18,21 +19,166 @@
 #include "views/draganddrophelper.h"
 
 #include <KFilePlacesModel>
+#include <KConfigGroup>
+#include <KSharedConfig>
 #include <KIO/DropJob>
 #include <KIO/Job>
 #include <KLocalizedString>
 #include <KProtocolManager>
 
 #include <QIcon>
+#include <QInputDialog>
+#include <QVariantAnimation>
+#include <QRegion>
+#include <QApplication>
+#include <QCursor>
+#include <QFocusEvent>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QMainWindow>
+#include <QPainter>
+#include <QTimer>
 #include <QMenu>
 #include <QMimeData>
 #include <QShowEvent>
+#include <QVBoxLayout>
+#include <QEvent>
+#include <QLocale>
+#include <functional>
+#include <utility>
 
 #include <Solid/StorageAccess>
+
+namespace {
+constexpr int railWidth = 44;
+class PlacesOverlayEventFilter : public QObject
+{
+public:
+    PlacesOverlayEventFilter(QObject *parent, std::function<bool(QObject *, QEvent *)> filter)
+        : QObject(parent), m_filter(std::move(filter))
+    {
+    }
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        return m_filter(watched, event);
+    }
+private:
+    std::function<bool(QObject *, QEvent *)> m_filter;
+};
+// Explicitly paint an opaque surface: KFilePlacesView is normally rendered
+// inside a dock and may rely on the dock to supply its background.
+class PlacesOverlaySurface : public QWidget
+{
+public:
+    explicit PlacesOverlaySurface(QWidget *parent) : QWidget(parent)
+    {
+        setAttribute(Qt::WA_OpaquePaintEvent);
+        setAttribute(Qt::WA_TranslucentBackground, false);
+        setFocusPolicy(Qt::NoFocus);
+    }
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        QColor background = palette().color(QPalette::Window);
+        background.setAlpha(255);
+        painter.fillRect(rect(), background);
+        QColor border = palette().color(QPalette::Mid);
+        border.setAlpha(255);
+        painter.setPen(border);
+        painter.drawRect(rect().adjusted(0, 0, -1, -1));
+    }
+};
+class PlacesIconRail : public QWidget
+{
+public:
+    explicit PlacesIconRail(PlacesPanel *view, QWidget *parent) : QWidget(parent), m_view(view)
+    {
+        setAttribute(Qt::WA_OpaquePaintEvent);
+        setFocusPolicy(Qt::NoFocus);
+        setFixedWidth(railWidth);
+        auto policy = sizePolicy();
+        policy.setRetainSizeWhenHidden(true);
+        setSizePolicy(policy);
+    }
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.fillRect(rect(), palette().color(QPalette::Base));
+        if (!m_view->model()) {
+            return;
+        }
+        int y = 6;
+        for (int row = 0; row < m_view->model()->rowCount(); ++row) {
+            if (m_view->isRowHidden(row)) {
+                continue;
+            }
+            const auto index = m_view->model()->index(row, 0);
+            const auto icon = qvariant_cast<QIcon>(index.data(Qt::DecorationRole));
+            if (index == m_view->currentIndex()) {
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(palette().color(QPalette::Highlight));
+                painter.drawRoundedRect(QRect(4, y, width() - 8, 30), 5, 5);
+            }
+            icon.paint(&painter, QRect((width() - 20) / 2, y + 5, 20, 20));
+            y += 34;
+            if (y + 30 > height()) {
+                break;
+            }
+        }
+    }
+private:
+    PlacesPanel *m_view;
+};
+}
 
 PlacesPanel::PlacesPanel(QWidget *parent)
     : KFilePlacesView(parent)
 {
+    m_dock = qobject_cast<DolphinDockWidget *>(parent);
+    if (m_dock) {
+        m_dockContents = new QWidget(m_dock.data());
+        m_dockLayout = new QVBoxLayout(m_dockContents);
+        m_dockLayout->setContentsMargins(0, 0, 0, 0);
+        m_dockLayout->setSpacing(0);
+        m_dockLayout->addWidget(this);
+        m_compactRail = new PlacesIconRail(this, m_dockContents);
+        m_dockLayout->addWidget(m_compactRail);
+        m_compactRail->hide();
+        m_pinOverlay = new QAction(QLocale().language() == QLocale::Russian
+                                       ? QStringLiteral("Закрепить раскрытую панель")
+                                       : QStringLiteral("Keep Places overlay open"), this);
+        const auto settings = KSharedConfig::openConfig()->group(QStringLiteral("CustomPlaces"));
+        m_expandedWidth = qBound(180, settings.readEntry("OverlayWidth", 260), 600);
+        m_openDelay = qBound(0, settings.readEntry("OpenDelay", 150), 1000);
+        m_animateOverlay = settings.readEntry("AnimateOverlay", true);
+        m_revealAnimation = new QVariantAnimation(this);
+        m_revealAnimation->setDuration(180);
+        m_revealAnimation->setStartValue(0.0);
+        m_revealAnimation->setEndValue(1.0);
+        m_revealAnimation->setEasingCurve(QEasingCurve::OutCubic);
+        connect(m_revealAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant &) {
+            updateOverlayGeometry();
+        });
+        connect(m_revealAnimation, &QVariantAnimation::finished, this, [this]() {
+            if (m_overlaySurface) {
+                m_overlaySurface->clearMask();
+            }
+        });
+        m_pinOverlay->setCheckable(true);
+        m_pinOverlay->setVisible(false);
+        m_overlayEventFilter = new PlacesOverlayEventFilter(this, [this](QObject *watched, QEvent *event) {
+            return filterOverlayEvent(watched, event);
+        });
+        qApp->installEventFilter(m_overlayEventFilter);
+        connect(m_dock.data(), &DolphinDockWidget::visibilityChanged, this, [this](bool visible) {
+            if (!visible && m_compactCollapsed) {
+                setOverlayVisible(false);
+            }
+        });
+    }
     setDropOnPlaceEnabled(true);
     connect(this, &PlacesPanel::urlsDropped, this, &PlacesPanel::slotUrlsDropped);
 
@@ -85,7 +231,253 @@ PlacesPanel::PlacesPanel(QWidget *parent)
     }
 }
 
-PlacesPanel::~PlacesPanel() = default;
+PlacesPanel::~PlacesPanel()
+{
+    if (m_overlayEventFilter && qApp) {
+        qApp->removeEventFilter(m_overlayEventFilter);
+    }
+}
+
+DolphinDockWidget *PlacesPanel::dockWidget() const
+{
+    return m_dock.data();
+}
+
+QWidget *PlacesPanel::dockContents() const
+{
+    return m_dockContents;
+}
+
+void PlacesPanel::focusPlaces(Qt::FocusReason reason)
+{
+    if (m_compactCollapsed) {
+        m_suppressHover = false;
+        setOverlayVisible(true);
+    }
+    setFocus(reason);
+}
+
+void PlacesPanel::setCompactHoverEnabled(bool enabled)
+{
+    if (!m_dock) {
+        return;
+    }
+    m_compactEnabled = enabled;
+    if (!m_compactTimer) {
+        m_compactTimer = new QTimer(this);
+        m_compactTimer->setInterval(50);
+        connect(m_compactTimer, &QTimer::timeout, this, &PlacesPanel::updateCompactHover);
+    }
+    if (enabled) {
+        m_compactTimer->start();
+    } else {
+        m_compactTimer->stop();
+        setCompactCollapsed(false);
+    }
+}
+
+void PlacesPanel::updateCompactHover()
+{
+    if (!m_dock || !m_compactEnabled || !m_dock->isVisible()) {
+        return;
+    }
+    if (!m_dock->isLocked()) {
+        setCompactCollapsed(false);
+        return;
+    }
+    setCompactCollapsed(true);
+    const QPoint cursor = QCursor::pos();
+    const bool onRail = m_dock->rect().contains(m_dock->mapFromGlobal(cursor));
+    if (!onRail) {
+        m_suppressHover = false;
+    }
+    if (m_overlayVisible) {
+        updateOverlayGeometry();
+    }
+    const bool onOverlay = m_overlayVisible && m_overlaySurface
+        && m_overlaySurface->rect().contains(m_overlaySurface->mapFromGlobal(cursor));
+    const bool keyboardFocus = m_overlayVisible && hasFocus() && m_keyboardNavigation;
+    if (!m_overlayVisible) {
+        m_outsideTicks = 0;
+        if (!onRail || m_suppressHover || !m_dock->window()->isActiveWindow()
+            || QApplication::activePopupWidget() || QApplication::activeModalWidget()) {
+            m_hoverElapsed.invalidate();
+        } else {
+            if (!m_hoverElapsed.isValid()) {
+                m_hoverElapsed.start();
+            }
+            if (m_hoverElapsed.elapsed() >= m_openDelay) {
+                setOverlayVisible(true);
+            }
+        }
+    } else if ((!m_suppressHover && onRail) || onOverlay || keyboardFocus || m_pinOverlay->isChecked()) {
+        m_outsideTicks = 0;
+    } else if (!QApplication::activePopupWidget() && !QApplication::activeModalWidget()
+               && QApplication::mouseButtons() == Qt::NoButton) {
+        if (++m_outsideTicks >= 6) {
+            m_outsideTicks = 6;
+            setOverlayVisible(false);
+        }
+    }
+    m_compactRail->update();
+}
+
+void PlacesPanel::focusInEvent(QFocusEvent *event)
+{
+    m_keyboardNavigation = event->reason() != Qt::MouseFocusReason;
+    KFilePlacesView::focusInEvent(event);
+}
+
+void PlacesPanel::keyPressEvent(QKeyEvent *event)
+{
+    m_keyboardNavigation = true;
+    KFilePlacesView::keyPressEvent(event);
+}
+
+void PlacesPanel::mousePressEvent(QMouseEvent *event)
+{
+    m_keyboardNavigation = false;
+    KFilePlacesView::mousePressEvent(event);
+}
+
+bool PlacesPanel::filterOverlayEvent(QObject *watched, QEvent *event)
+{
+    if (m_dock && m_overlayVisible && !QApplication::activePopupWidget() && !QApplication::activeModalWidget()) {
+        auto *widget = qobject_cast<QWidget *>(watched);
+        if (widget && widget->window() == window()) {
+            if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
+                m_suppressHover = true;
+                m_pinOverlay->setChecked(false);
+                setOverlayVisible(false);
+                return true;
+            }
+            if (event->type() == QEvent::MouseButtonPress && widget != this && !isAncestorOf(widget)
+                && widget != m_overlaySurface.data()
+                && (!m_overlaySurface || !m_overlaySurface->isAncestorOf(widget))
+                && widget != m_dock.data() && !m_dock->isAncestorOf(widget) && !m_pinOverlay->isChecked()) {
+                m_suppressHover = true;
+                setOverlayVisible(false);
+            }
+        }
+    }
+    return false;
+}
+
+void PlacesPanel::setCompactCollapsed(bool collapsed)
+{
+    if (!m_dock || collapsed == m_compactCollapsed) {
+        return;
+    }
+    auto *mainWindow = qobject_cast<QMainWindow *>(m_dock->window());
+    if (!mainWindow) {
+        return;
+    }
+    m_compactCollapsed = collapsed;
+    if (collapsed) {
+        m_savedDockWidth = qMax(180, m_dock->width());
+        m_savedDockMaximum = m_dock->maximumWidth();
+        m_savedDockMinimum = m_dock->minimumWidth();
+        hide();
+        m_dockLayout->removeWidget(this);
+        if (!m_overlaySurface) {
+            m_overlaySurface = new PlacesOverlaySurface(mainWindow);
+            auto *layout = new QVBoxLayout(m_overlaySurface.data());
+            layout->setContentsMargins(1, 1, 1, 1);
+            layout->setSpacing(0);
+        }
+        setParent(m_overlaySurface.data());
+        m_overlaySurface->layout()->addWidget(this);
+        m_compactRail->show();
+        m_dockContents->updateGeometry();
+        m_dock->setMinimumWidth(0);
+        m_dock->setMaximumWidth(railWidth + 2);
+        mainWindow->resizeDocks({m_dock.data()}, {railWidth + 2}, Qt::Horizontal);
+    } else {
+        setOverlayVisible(false);
+        m_pinOverlay->setChecked(false);
+        m_compactRail->hide();
+        if (m_overlaySurface) {
+            m_overlaySurface->layout()->removeWidget(this);
+        }
+        setParent(m_dockContents);
+        m_dockLayout->insertWidget(0, this);
+        show();
+        m_dock->setMaximumWidth(m_savedDockMaximum);
+        m_dock->setMinimumWidth(m_savedDockMinimum);
+        m_dockContents->updateGeometry();
+        mainWindow->resizeDocks({m_dock.data()}, {m_savedDockWidth}, Qt::Horizontal);
+    }
+}
+
+void PlacesPanel::updateOverlayGeometry()
+{
+    if (!m_dock) {
+        return;
+    }
+    auto *mainWindow = qobject_cast<QMainWindow *>(m_dock->window());
+    if (!mainWindow) {
+        return;
+    }
+    const QPoint origin = m_dockContents->mapTo(mainWindow, QPoint(0, 0));
+    const int width = qMin(m_expandedWidth, mainWindow->width());
+    const bool right = mainWindow->dockWidgetArea(m_dock.data()) == Qt::RightDockWidgetArea;
+    const int x = qBound(0, right ? origin.x() + m_dockContents->width() - width : origin.x(), mainWindow->width() - width);
+    if (m_overlaySurface) {
+        m_overlaySurface->setGeometry(x, origin.y(), width, m_dockContents->height());
+        if (m_revealAnimation && m_revealAnimation->state() == QAbstractAnimation::Running) {
+            const int visibleWidth = qMin(width, qMax(1, railWidth + qRound((width - railWidth) * m_revealAnimation->currentValue().toReal())));
+            m_overlaySurface->setMask(QRegion(right ? width - visibleWidth : 0, 0, visibleWidth, m_overlaySurface->height()));
+        }
+    }
+}
+
+void PlacesPanel::setOverlayVisible(bool visible)
+{
+    if (visible == m_overlayVisible || (visible && (!m_dock || !m_overlaySurface || !m_compactCollapsed || !m_dock->isVisible()))) {
+        return;
+    }
+    m_overlayVisible = visible;
+    m_hoverElapsed.invalidate();
+    if (m_revealAnimation) {
+        m_revealAnimation->stop();
+    }
+    if (m_overlaySurface) {
+        m_overlaySurface->clearMask();
+    }
+    m_pinOverlay->setVisible(visible);
+    if (visible) {
+        auto *focused = QApplication::focusWidget();
+        if (focused && focused != this && !isAncestorOf(focused)) {
+            m_previousFocus = focused;
+        }
+        updateOverlayGeometry();
+        if (m_animateOverlay && m_revealAnimation) {
+            m_revealAnimation->start();
+            updateOverlayGeometry();
+        }
+        m_compactRail->hide();
+        m_overlaySurface->show();
+        m_overlaySurface->raise();
+        show();
+    } else {
+        auto *focused = QApplication::focusWidget();
+        const bool restoreFocus = hasFocus() || (focused && isAncestorOf(focused));
+        hide();
+        if (m_overlaySurface) {
+            m_overlaySurface->hide();
+        }
+        if (m_compactCollapsed && m_compactRail) {
+            m_compactRail->show();
+        }
+        if (restoreFocus && m_previousFocus && m_previousFocus->isVisible()) {
+            m_previousFocus->setFocus(Qt::OtherFocusReason);
+        }
+        m_previousFocus.clear();
+        m_keyboardNavigation = false;
+        m_pinOverlay->setChecked(false);
+    }
+}
+
 
 void PlacesPanel::setUrl(const QUrl &url)
 {
@@ -100,6 +492,7 @@ QList<QAction *> PlacesPanel::customContextMenuActions() const
 void PlacesPanel::setCustomContextMenuActions(const QList<QAction *> &actions)
 {
     m_customContextMenuActions = actions;
+
 }
 
 void PlacesPanel::proceedWithTearDown()
@@ -182,7 +575,51 @@ void PlacesPanel::slotUrlsDropped(const QUrl &dest, QDropEvent *event, QWidget *
 
 void PlacesPanel::slotContextMenuAboutToShow(const QModelIndex &index, QMenu *menu)
 {
-    Q_UNUSED(menu);
+    if (m_pinOverlay && m_overlayVisible) {
+        menu->addAction(m_pinOverlay);
+        const bool ru = QLocale().language() == QLocale::Russian;
+        auto *options = menu->addMenu(ru ? QStringLiteral("Настройки раскрытия") : QStringLiteral("Overlay settings"));
+        auto *width = options->addAction(ru ? QStringLiteral("Ширина панели…") : QStringLiteral("Panel width…"));
+        connect(width, &QAction::triggered, this, [this, ru]() {
+            const bool pinned = m_pinOverlay->isChecked();
+            m_pinOverlay->setChecked(true);
+            bool ok = false;
+            const int value = QInputDialog::getInt(this, ru ? QStringLiteral("Ширина панели") : QStringLiteral("Panel width"),
+                ru ? QStringLiteral("Ширина (px):") : QStringLiteral("Width (px):"), m_expandedWidth, 180, 600, 10, &ok);
+            if (ok) {
+                m_expandedWidth = value;
+                auto group = KSharedConfig::openConfig()->group(QStringLiteral("CustomPlaces"));
+                group.writeEntry("OverlayWidth", value);
+                group.sync();
+                updateOverlayGeometry();
+            }
+            m_pinOverlay->setChecked(pinned);
+        });
+        auto *delay = options->addAction(ru ? QStringLiteral("Задержка открытия…") : QStringLiteral("Opening delay…"));
+        connect(delay, &QAction::triggered, this, [this, ru]() {
+            const bool pinned = m_pinOverlay->isChecked();
+            m_pinOverlay->setChecked(true);
+            bool ok = false;
+            const int value = QInputDialog::getInt(this, ru ? QStringLiteral("Задержка открытия") : QStringLiteral("Opening delay"),
+                ru ? QStringLiteral("Задержка (мс):") : QStringLiteral("Delay (ms):"), m_openDelay, 0, 1000, 50, &ok);
+            if (ok) {
+                m_openDelay = value;
+                auto group = KSharedConfig::openConfig()->group(QStringLiteral("CustomPlaces"));
+                group.writeEntry("OpenDelay", value);
+                group.sync();
+            }
+            m_pinOverlay->setChecked(pinned);
+        });
+        auto *animation = options->addAction(ru ? QStringLiteral("Анимация раскрытия") : QStringLiteral("Animate opening"));
+        animation->setCheckable(true);
+        animation->setChecked(m_animateOverlay);
+        connect(animation, &QAction::toggled, this, [this](bool enabled) {
+            m_animateOverlay = enabled;
+            auto group = KSharedConfig::openConfig()->group(QStringLiteral("CustomPlaces"));
+            group.writeEntry("AnimateOverlay", enabled);
+            group.sync();
+        });
+    }
 
     auto *placesModel = static_cast<KFilePlacesModel *>(model());
     const QUrl url = placesModel->url(index);

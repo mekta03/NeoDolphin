@@ -36,6 +36,8 @@
 #include <QCommandLineParser>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
+#include <QDir>
+#include <QIcon>
 #include <QSessionManager>
 #include <QTimer>
 
@@ -67,13 +69,23 @@ int main(int argc, char **argv)
     }
 #endif
 
+    // The upstream component name is retained for compatibility with existing config/UI files.
+    // Do not let an accidental direct launch use the real Dolphin's user profile.
+    const QString profile = QDir::homePath() + QStringLiteral("/.local/share/neodolphin/profile");
+    if (qEnvironmentVariable("XDG_CONFIG_HOME") != profile + QStringLiteral("/config")
+        || qEnvironmentVariable("XDG_DATA_HOME") != profile + QStringLiteral("/data")
+        || qEnvironmentVariable("XDG_CACHE_HOME") != profile + QStringLiteral("/cache")
+        || qEnvironmentVariable("XDG_STATE_HOME") != profile + QStringLiteral("/state")) {
+        std::cerr << "NeoDolphin: use the neodolphin launcher (isolated user profile required).\n";
+        return EXIT_FAILURE;
+    }
+
     /**
      * trigger initialisation of proper icon theme
      */
     KIconTheme::initTheme();
 
     QApplication app(argc, argv);
-    app.setWindowIcon(QIcon::fromTheme(QStringLiteral("org.kde.dolphin"), app.windowIcon()));
 
 #if HAVE_STYLE_MANAGER
     /**
@@ -93,9 +105,10 @@ int main(int argc, char **argv)
     KLocalizedString::setApplicationDomain(dolphinTranslationDomain);
 
     KAboutData aboutData(QStringLiteral("dolphin"),
-                         i18n("Dolphin"),
-                         QStringLiteral(DOLPHIN_VERSION_STRING),
-                         i18nc("@title", "File Manager"),
+                         QStringLiteral("NeoDolphin"),
+                         QStringLiteral("0.9.2-preview"),
+                         QStringLiteral("Independent KDE Dolphin fork (%1). Vertical tabs, persistent workspaces and tab groups.")
+                             .arg(QStringLiteral(DOLPHIN_VERSION_STRING)),
                          KAboutLicense::GPL,
                          i18nc("@info:credit", "© 2006–2025 The Dolphin Developers"));
     aboutData.setHomepage(QStringLiteral("https://apps.kde.org/dolphin"));
@@ -126,7 +139,12 @@ int main(int argc, char **argv)
     aboutData.addAuthor(i18nc("@info:credit", "Max Blazejak"), i18nc("@info:credit", "Developer"), QStringLiteral("m43ksrocks@gmail.com"));
     aboutData.addAuthor(i18nc("@info:credit", "Michael Austin"), i18nc("@info:credit", "Documentation"), QStringLiteral("tuxedup@users.sourceforge.net"));
 
+    aboutData.setOrganizationDomain(QByteArrayLiteral("neodolphin.local"));
+    aboutData.setDesktopFileName(QStringLiteral("local.neodolphin.dolphin"));
     KAboutData::setApplicationData(aboutData);
+    app.setApplicationDisplayName(QStringLiteral("NeoDolphin"));
+    app.setDesktopFileName(QStringLiteral("local.neodolphin.dolphin"));
+    app.setWindowIcon(QIcon(QStringLiteral(":/neodolphin/local.neodolphin.dolphin.svg")));
     KCrash::initialize();
 
     QCommandLineParser parser;
@@ -246,7 +264,7 @@ int main(int argc, char **argv)
     // 3. There is a session available to restore
     if (app.isSessionRestored() || GeneralSettings::rememberOpenedTabs()) {
         // Get saved state data for the last-closed Dolphin instance
-        const QString serviceName = QStringLiteral("org.kde.dolphin-%1").arg(QCoreApplication::applicationPid());
+        const QString serviceName = QStringLiteral("local.neodolphin.dolphin-%1").arg(QCoreApplication::applicationPid());
         const auto instancesCount = Dolphin::dolphinGuiInstances(serviceName).size();
         if (instancesCount == 1 || (app.isSessionRestored() && instancesCount > 0)) {
             const QString className = KXmlGuiWindow::classNameOfToplevel(1);
@@ -271,6 +289,13 @@ int main(int argc, char **argv)
         mainWindow->openDirectories(urls, splitView);
     }
 
+    if (mainWindow->initializeWorkspaces() && startedWithURLs) {
+        if (openFiles) {
+            mainWindow->openFiles(urls, splitView);
+        } else {
+            mainWindow->openDirectories(urls, splitView);
+        }
+    }
     mainWindow->setSessionAutoSaveEnabled(GeneralSettings::rememberOpenedTabs());
 
     if (adminWorkerInfoWanted) {

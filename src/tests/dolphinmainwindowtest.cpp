@@ -65,6 +65,7 @@ private Q_SLOTS:
     void testUpdateWindowTitleAfterClosingSplitView();
     void testUpdateWindowTitleAfterChangingSplitView();
     void testOpenInNewTabTitle();
+    void testReuseOpenTabs();
     void testNewFileMenuEnabled_data();
     void testNewFileMenuEnabled();
     void testCreateDirectoryFocus_data();
@@ -479,6 +480,31 @@ void DolphinMainWindowTest::testOpenInNewTabTitle()
     QVERIFY2(!tabWidget->tabIcon(0).isNull() && !tabWidget->tabIcon(1).isNull(), "Tabs are supposed to have icons.");
     QCOMPARE(KIO::iconNameForUrl(homePathUrl), tabWidget->tabIcon(0).name());
     QCOMPARE(KIO::iconNameForUrl(tempPathUrl), tabWidget->tabIcon(1).name());
+}
+
+void DolphinMainWindowTest::testReuseOpenTabs()
+{
+    const bool previous = GeneralSettings::reuseOpenTabs();
+    const auto resetSetting = qScopeGuard([previous]() { GeneralSettings::setReuseOpenTabs(previous); });
+    GeneralSettings::setReuseOpenTabs(true);
+    const QUrl home = QUrl::fromLocalFile(QDir::homePath());
+    const QUrl temp = QUrl::fromLocalFile(QDir::tempPath());
+    m_mainWindow->openDirectories({home}, false);
+    auto *tabs = m_mainWindow->findChild<DolphinTabWidget *>("tabWidget");
+    QVERIFY(tabs);
+    tabs->openNewActivatedTab(temp);
+    const int originalCount = tabs->count();
+    auto *tempPage = tabs->currentTabPage();
+    tabs->openNewActivatedTab(home);
+    QCOMPARE(tabs->currentTabPage()->activeViewContainer()->url(), home);
+    QCOMPARE(tabs->openNewTab(temp), tempPage);
+    QCOMPARE(tabs->currentTabPage(), tempPage);
+    QCOMPARE(tabs->count(), originalCount);
+    tabs->openNewActivatedTab();
+    QCOMPARE(tabs->count(), originalCount + 1);
+    GeneralSettings::setReuseOpenTabs(false);
+    tabs->openNewActivatedTab(temp);
+    QCOMPARE(tabs->count(), originalCount + 2);
 }
 
 void DolphinMainWindowTest::testNewFileMenuEnabled_data()

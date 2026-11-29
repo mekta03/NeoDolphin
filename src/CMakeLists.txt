@@ -491,6 +491,7 @@ target_link_libraries(dolphinstatic
     KF6::DBusAddons
     KF6::Notifications
     KF6::BookmarksWidgets
+    KF6::IconWidgets
 )
 
 if(HAVE_PACKAGEKIT)
@@ -509,6 +510,12 @@ if (HAVE_KUSERFEEDBACK)
 endif()
 
 add_executable(dolphin)
+
+qt_add_resources(dolphin neodolphin_branding
+    PREFIX "/neodolphin"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
+    FILES icons/local.neodolphin.dolphin.svg
+)
 
 target_sources(dolphin PRIVATE
     dbusinterface.cpp

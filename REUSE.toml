@@ -57,7 +57,7 @@ SPDX-License-Identifier = "GPL-2.0-or-later"
 
 # Project documentation — procedural/non-creative, public domain.
 [[annotations]]
-path = "README.md"
+path = "docs/UPSTREAM-README.md"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "KDE Contributors"
 SPDX-License-Identifier = "CC0-1.0"
@@ -82,3 +82,9 @@ path = "doc/*.docbook"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "KDE Contributors"
 SPDX-License-Identifier = "GPL-2.0-or-later"
+
+# NeoDolphin documentation. Maintainer attribution to be confirmed before release.
+[[annotations]]
+path = ["README.md", "README.ru.md", "BUILD.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "ROADMAP.md", "docs/LICENSING.md"]
+precedence = "aggregate"
+SPDX-License-Identifier = "CC0-1.0"

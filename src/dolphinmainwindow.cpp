@@ -90,6 +90,9 @@
 #include <QShowEvent>
 #include <QStandardPaths>
 #include <QTimer>
+#include <KSharedConfig>
+#include <KConfigGroup>
+#include <QLocale>
 #include <QToolButton>
 #include <QtConcurrentRun>
 #include <dolphindebug.h>
@@ -223,8 +226,7 @@ DolphinMainWindow::DolphinMainWindow()
         menuBar()->setVisible(false);
 
         if (usePhoneUi) {
-            Q_ASSERT(qobject_cast<QDockWidget *>(m_placesPanel->parent()));
-            m_placesPanel->parentWidget()->hide();
+            m_placesPanel->dockWidget()->hide();
             auto settings = GeneralSettings::self();
             settings->setShowZoomSlider(false); // Zooming can be done with pinch gestures instead and we are short on horizontal space.
             settings->setRenameInline(false); // This works around inline renaming currently not working well with virtual keyboards.
@@ -275,11 +277,11 @@ DolphinMainWindow::~DolphinMainWindow()
     disconnect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &DolphinMainWindow::updatePasteAction);
 
     // This fixes a crash in dolphinmainwindowtest where the connection below fires even though the KMainWindow destructor of this object is already running.
-    Q_ASSERT(qobject_cast<DolphinDockWidget *>(m_placesPanel->parent()));
-    disconnect(static_cast<DolphinDockWidget *>(m_placesPanel->parent()),
+    disconnect(m_placesPanel->dockWidget(),
                &DolphinDockWidget::visibilityChanged,
                this,
                &DolphinMainWindow::slotPlacesPanelVisibilityChanged);
+    disconnect(m_placesPanel->dockWidget(), nullptr, m_placesPanel, nullptr);
 }
 
 QVector<DolphinViewContainer *> DolphinMainWindow::viewContainers() const
@@ -513,8 +515,7 @@ void DolphinMainWindow::slotSplitViewChanged()
 
 void DolphinMainWindow::slotTabBarChanged()
 {
-    m_tabWidget->setTabBarAutoHide(!GeneralSettings::alwaysShowTabBar());
-    m_tabWidget->tabBar()->setTabsClosable(GeneralSettings::showCloseButtonOnTabs());
+    m_tabWidget->updateTabLayout();
 }
 
 void DolphinMainWindow::openInNewTab()
@@ -740,7 +741,13 @@ void DolphinMainWindow::closeEvent(QCloseEvent *event)
     GeneralSettings::setVersion(CurrentDolphinVersion);
     GeneralSettings::self()->save();
 
+    m_tabWidget->saveWorkspace();
     KXmlGuiWindow::closeEvent(event);
+}
+
+bool DolphinMainWindow::initializeWorkspaces()
+{
+    return m_tabWidget->initializeWorkspaces();
 }
 
 void DolphinMainWindow::slotSaveSession()
@@ -1243,7 +1250,9 @@ void DolphinMainWindow::slotPlacesPanelVisibilityChanged(bool visible)
         m_activeViewContainer->view()->setFocus();
         return;
     }
-    m_placesPanel->setFocus();
+    if (visible) {
+        m_placesPanel->focusPlaces();
+    }
 }
 
 void DolphinMainWindow::goBack()
@@ -2502,12 +2511,26 @@ void DolphinMainWindow::setupDockWidgets()
     placesDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
 
     m_placesPanel = new PlacesPanel(placesDock);
-    m_placesPanel->setCustomContextMenuActions({lockLayoutAction});
-    placesDock->setWidget(m_placesPanel);
+    auto *compactPlaces = new QAction(QStringLiteral("Compact Places (hover to expand)"), this);
+    if (QLocale().language() == QLocale::Russian) {
+        compactPlaces->setText(QStringLiteral("Компактные точки входа (раскрывать при наведении)"));
+    }
+    compactPlaces->setCheckable(true);
+    const auto compactSettings = KSharedConfig::openConfig()->group(QStringLiteral("CustomPlaces"));
+    compactPlaces->setChecked(compactSettings.readEntry("HoverExpand", true));
+    connect(compactPlaces, &QAction::toggled, m_placesPanel, [this](bool enabled) {
+        auto group = KSharedConfig::openConfig()->group(QStringLiteral("CustomPlaces"));
+        group.writeEntry("HoverExpand", enabled);
+        group.sync();
+        m_placesPanel->setCompactHoverEnabled(enabled);
+    });
+    m_placesPanel->setCustomContextMenuActions({lockLayoutAction, compactPlaces});
+    placesDock->setWidget(m_placesPanel->dockContents());
 
     createPanelAction(QIcon::fromTheme(QStringLiteral("compass")), Qt::Key_F9, placesDock, QStringLiteral("show_places_panel"));
 
     addDockWidget(Qt::LeftDockWidgetArea, placesDock);
+    m_placesPanel->setCompactHoverEnabled(compactPlaces->isChecked());
     connect(m_placesPanel, &PlacesPanel::placeActivated, this, &DolphinMainWindow::slotPlaceActivated);
     connect(m_placesPanel, &PlacesPanel::tabRequested, this, &DolphinMainWindow::openNewTab);
     connect(m_placesPanel, &PlacesPanel::activeTabRequested, this, &DolphinMainWindow::openNewTabAndActivate);
@@ -2522,7 +2545,7 @@ void DolphinMainWindow::setupDockWidgets()
     connect(this, &DolphinMainWindow::settingsChanged, m_placesPanel, &PlacesPanel::readSettings);
     connect(m_placesPanel, &PlacesPanel::storageTearDownRequested, this, &DolphinMainWindow::slotStorageTearDownFromPlacesRequested);
     connect(m_placesPanel, &PlacesPanel::storageTearDownExternallyRequested, this, &DolphinMainWindow::slotStorageTearDownExternallyRequested);
-    DolphinUrlNavigatorsController::slotPlacesPanelVisibilityChanged(m_placesPanel->isVisible());
+    DolphinUrlNavigatorsController::slotPlacesPanelVisibilityChanged(m_placesPanel->dockWidget()->isVisible());
 
     auto actionShowAllPlaces = new QAction(QIcon::fromTheme(QStringLiteral("view-hidden")), i18nc("@item:inmenu", "Show Hidden Places"), this);
     actionShowAllPlaces->setCheckable(true);
@@ -2581,6 +2604,7 @@ void DolphinMainWindow::setupDockWidgets()
     panelsMenu->addAction(ac->action(QStringLiteral("show_terminal_panel")));
     panelsMenu->addSeparator();
     panelsMenu->addAction(lockLayoutAction);
+    panelsMenu->addAction(compactPlaces);
     panelsMenu->addSeparator();
     panelsMenu->addAction(actionShowAllPlaces);
     panelsMenu->addAction(focusPlacesPanel);
@@ -3148,7 +3172,7 @@ void DolphinMainWindow::toggleTerminalPanelFocus()
 
 void DolphinMainWindow::togglePlacesPanelFocus()
 {
-    if (!m_placesPanel->isVisible()) {
+    if (!m_placesPanel->dockWidget()->isVisible()) {
         actionCollection()->action(QStringLiteral("show_places_panel"))->trigger(); // Also moves focus to the panel.
         actionCollection()->action(QStringLiteral("focus_places_panel"))->setText(i18nc("@action:inmenu View", "Defocus Terminal Panel"));
         return;
@@ -3160,7 +3184,7 @@ void DolphinMainWindow::togglePlacesPanelFocus()
         return;
     }
 
-    m_placesPanel->setFocus(Qt::FocusReason::ShortcutFocusReason);
+    m_placesPanel->focusPlaces(Qt::FocusReason::ShortcutFocusReason);
     actionCollection()->action(QStringLiteral("focus_places_panel"))->setText(i18nc("@action:inmenu View", "Defocus Places Panel"));
 }
 

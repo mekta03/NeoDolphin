@@ -28,6 +28,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSpacerItem>
+#include <QSpinBox>
 
 FoldersTabsSettingsPage::FoldersTabsSettingsPage(QWidget *parent)
     : SettingsPageBase(parent)
@@ -121,6 +122,22 @@ FoldersTabsSettingsPage::FoldersTabsSettingsPage(QWidget *parent)
     topLayout->addItem(new QSpacerItem(0, Dolphin::VERTICAL_SPACER_HEIGHT, QSizePolicy::Fixed, QSizePolicy::Fixed));
 
     // Tabs properties
+    m_customTabPosition = new QComboBox(this);
+    m_customTabPosition->addItems({i18n("Top"), i18n("Bottom"), i18n("Left"), i18n("Right")});
+    topLayout->addRow(i18n("Tab position:"), m_customTabPosition);
+    m_verticalTabWidth = new QSpinBox(this);
+    m_verticalTabWidth->setRange(120, 360);
+    m_verticalTabWidth->setSingleStep(10);
+    m_verticalTabWidth->setSuffix(QStringLiteral(" px"));
+    topLayout->addRow(i18n("Vertical tab width:"), m_verticalTabWidth);
+    connect(m_verticalTabWidth, qOverload<int>(&QSpinBox::valueChanged), this, &FoldersTabsSettingsPage::changed);
+    connect(m_customTabPosition, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int index) {
+        m_verticalTabWidth->setEnabled(index >= 2);
+    });
+    m_reuseOpenTabs = new QCheckBox(i18n("Switch to an existing tab when opening a folder"), this);
+    topLayout->addRow(QString(), m_reuseOpenTabs);
+    connect(m_customTabPosition, qOverload<int>(&QComboBox::currentIndexChanged), this, &FoldersTabsSettingsPage::changed);
+    connect(m_reuseOpenTabs, &QCheckBox::toggled, this, &FoldersTabsSettingsPage::changed);
     m_alwaysShowTabBar = new QCheckBox(i18nc("@option:check", "Always show tab bar"));
     topLayout->addRow(i18nc("@label:checkbox", "Tab width:"), m_alwaysShowTabBar);
     m_showCloseButtonOnTabs = new QCheckBox(i18nc("@option:check", "Show close button on tabs"));
@@ -226,6 +243,9 @@ void FoldersTabsSettingsPage::applySettings()
     settings->setOpenExternallyCalledFolderInNewTab(m_openExternallyCalledFolderInNewTab->isChecked());
     settings->setShowFullPathInTitlebar(m_showFullPathInTitlebar->isChecked());
 
+    settings->setCustomTabPosition(m_customTabPosition->currentIndex());
+    settings->setVerticalTabWidth(m_verticalTabWidth->value());
+    settings->setReuseOpenTabs(m_reuseOpenTabs->isChecked());
     settings->setAlwaysShowTabBar(m_alwaysShowTabBar->isChecked());
     settings->setShowCloseButtonOnTabs(m_showCloseButtonOnTabs->isChecked());
 
@@ -315,6 +335,10 @@ void FoldersTabsSettingsPage::loadSettings()
 
     m_closeSplitComboBox->setCurrentIndex(GeneralSettings::closeSplitViewChoice());
 
+    m_customTabPosition->setCurrentIndex(GeneralSettings::customTabPosition());
+    m_verticalTabWidth->setValue(GeneralSettings::verticalTabWidth());
+    m_verticalTabWidth->setEnabled(m_customTabPosition->currentIndex() >= 2);
+    m_reuseOpenTabs->setChecked(GeneralSettings::reuseOpenTabs());
     m_alwaysShowTabBar->setChecked(GeneralSettings::alwaysShowTabBar());
     m_showCloseButtonOnTabs->setChecked(GeneralSettings::showCloseButtonOnTabs());
 

@@ -134,6 +134,7 @@ public:
      *               time interval from the last state change.
      */
     void setSessionAutoSaveEnabled(bool enable);
+    bool initializeWorkspaces();
 
     bool isFoldersPanelEnabled() const;
     bool isInformationPanelEnabled() const;

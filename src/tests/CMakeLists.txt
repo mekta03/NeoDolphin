@@ -7,6 +7,9 @@ set( EXECUTABLE_OUTPUT_PATH ${CMAKE_CURRENT_BINARY_DIR} )
 find_package(Qt6Test CONFIG REQUIRED)
 include(ECMAddTests)
 
+# NeoDolphin workspace serialization tests (no graphical session required).
+ecm_add_test(neoworkspacestatetest.cpp LINK_LIBRARIES Qt6::Test KF6::ConfigCore)
+
 include(FindGem)  # For servicemenutest, see bottom of this file
 
 # KItemSetTest

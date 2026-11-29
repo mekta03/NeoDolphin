@@ -13,10 +13,15 @@
 
 #include <KFilePlacesView>
 #include <QUrl>
+#include <QPointer>
+#include <QElapsedTimer>
 
 #include <Solid/SolidNamespace> // Solid::ErrorType
 
 class QTimer;
+class QVariantAnimation;
+class DolphinDockWidget;
+class QVBoxLayout;
 namespace Solid
 {
 class StorageAccess;
@@ -41,6 +46,10 @@ public:
     void setCustomContextMenuActions(const QList<QAction *> &actions);
 
     void requestTearDown();
+    void setCompactHoverEnabled(bool enabled);
+    DolphinDockWidget *dockWidget() const;
+    QWidget *dockContents() const;
+    void focusPlaces(Qt::FocusReason reason = Qt::OtherFocusReason);
     void proceedWithTearDown();
 
 public Q_SLOTS:
@@ -55,6 +64,9 @@ Q_SIGNALS:
 
 protected:
     void dragMoveEvent(QDragMoveEvent *event) override;
+    void focusInEvent(QFocusEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
 
 private Q_SLOTS:
     void slotConfigureTrash();
@@ -68,6 +80,34 @@ private Q_SLOTS:
 
 private:
     void connectDeviceSignals(const QModelIndex &idx);
+    void updateCompactHover();
+    void setCompactCollapsed(bool collapsed);
+    void setOverlayVisible(bool visible);
+    void updateOverlayGeometry();
+    bool filterOverlayEvent(QObject *watched, QEvent *event);
+    QPointer<DolphinDockWidget> m_dock;
+    QPointer<QWidget> m_previousFocus;
+    QPointer<QWidget> m_overlaySurface;
+    QObject *m_overlayEventFilter = nullptr;
+    QWidget *m_dockContents = nullptr;
+    QVBoxLayout *m_dockLayout = nullptr;
+    QWidget *m_compactRail = nullptr;
+    QAction *m_pinOverlay = nullptr;
+    bool m_overlayVisible = false;
+    bool m_suppressHover = false;
+    QTimer *m_compactTimer = nullptr;
+    bool m_compactEnabled = false;
+    bool m_compactCollapsed = false;
+    int m_expandedWidth = 260;
+    int m_openDelay = 150;
+    bool m_animateOverlay = true;
+    QElapsedTimer m_hoverElapsed;
+    QVariantAnimation *m_revealAnimation = nullptr;
+    int m_savedDockWidth = 200;
+    int m_savedDockMaximum = QWIDGETSIZE_MAX;
+    int m_savedDockMinimum = 0;
+    int m_outsideTicks = 0;
+    bool m_keyboardNavigation = false;
 
     QList<QAction *> m_customContextMenuActions;
 
