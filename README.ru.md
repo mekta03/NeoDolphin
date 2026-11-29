@@ -8,6 +8,23 @@
 
 [English](README.md) · [Сборка и установка](BUILD.md) · [История изменений](CHANGELOG.md)
 
+## Визуальный обзор
+
+![NeoDolphin — main interface](docs/showcase/main-interface.png)
+
+*Презентационные иллюстрации на основе реальных скриншотов NeoDolphin; интерфейс и демонстрационные названия файлов обработаны для оформления.*
+
+<details>
+<summary>Другие иллюстрации</summary>
+
+![NeoDolphin — workspaces and locked tabs](docs/showcase/workspace-showcase.png)
+
+![NeoDolphin — Places sidebar](docs/showcase/places-sidebar.png)
+
+![NeoDolphin — human–AI collaboration](docs/showcase/human-ai-collaboration.png)
+
+</details>
+
 ## Возможности
 
 - Вертикальные вкладки с регулируемой шириной и повторным использованием открытых каталогов.

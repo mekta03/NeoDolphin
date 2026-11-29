@@ -8,6 +8,23 @@ An independent, workspace-oriented fork of [KDE Dolphin](https://invent.kde.org/
 
 [Русский](README.ru.md) · [Build and installation](BUILD.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)
 
+## Visual overview
+
+![NeoDolphin — main interface](docs/showcase/main-interface.png)
+
+*Promotional illustrations adapted from real NeoDolphin screenshots; the interface and sample file names have been edited for presentation.*
+
+<details>
+<summary>More illustrations</summary>
+
+![NeoDolphin — workspaces and locked tabs](docs/showcase/workspace-showcase.png)
+
+![NeoDolphin — Places sidebar](docs/showcase/places-sidebar.png)
+
+![NeoDolphin — human–AI collaboration](docs/showcase/human-ai-collaboration.png)
+
+</details>
+
 ## Features
 
 - Vertical tabs, adjustable width and optional reuse of an existing directory tab.
