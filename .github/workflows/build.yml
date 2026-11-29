@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: CC0-1.0
+name: Fedora build and workspace tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fedora44:
+    runs-on: ubuntu-latest
+    container: fedora:44
+    steps:
+      - name: Install build dependencies
+        run: |
+          dnf -y install git cmake ninja-build gcc-c++ dnf5-plugins
+          dnf -y builddep dolphin
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >-
+          cmake -S . -B build-ci -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_DISABLE_FIND_PACKAGE_KF6UserFeedback=ON
+          -DBUILD_TESTING=ON
+      - name: Compile
+        run: cmake --build build-ci -j 2
+      - name: Workspace state tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: >-
+          ctest --test-dir build-ci -R '^neoworkspacestatetest$'
+          --output-on-failure --no-tests=error
