@@ -562,6 +562,23 @@ generate_and_install_dbus_interface(
 
 install(TARGETS dolphin ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 
+# Standalone RPM payload. Never run the upstream full install for this fork.
+option(NEODOLPHIN_STANDALONE "Build isolated NeoDolphin package targets" OFF)
+if(NEODOLPHIN_STANDALONE)
+    set_target_properties(dolphin PROPERTIES OUTPUT_NAME neodolphin-bin)
+    set_target_properties(dolphinprivate PROPERTIES OUTPUT_NAME neodolphinprivate)
+    set_target_properties(dolphinvcs PROPERTIES OUTPUT_NAME neodolphinvcs)
+    set_target_properties(dolphin dolphinprivate dolphinvcs PROPERTIES
+        INSTALL_RPATH "$ORIGIN"
+        INSTALL_RPATH_USE_LINK_PATH FALSE)
+    target_compile_definitions(dolphinprivate PRIVATE NEODOLPHIN_STANDALONE)
+    target_compile_definitions(dolphin PRIVATE NEODOLPHIN_STANDALONE)
+    install(TARGETS dolphin dolphinprivate dolphinvcs
+        RUNTIME DESTINATION libexec/neodolphin COMPONENT NeoDolphinStandalone
+        LIBRARY DESTINATION libexec/neodolphin COMPONENT NeoDolphinStandalone NAMELINK_SKIP)
+endif()
+
+
 ##########################################
 
 if(NOT WIN32)

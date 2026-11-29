@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=NeoDolphin
+GenericName=File Manager
+GenericName[ru]=Файловый менеджер
+Comment=Independent workspace-oriented Dolphin fork
+Exec=/usr/bin/neodolphin %U
+Icon=local.neodolphin.dolphin
+Terminal=false
+DBusActivatable=false
+StartupNotify=true
+Categories=Qt;KDE;System;FileTools;FileManager;
+MimeType=inode/directory;

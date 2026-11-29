@@ -1,0 +1,13 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -euo pipefail
+umask 077
+if [[ $EUID == 0 ]]; then echo 'NeoDolphin must not run as root.' >&2; exit 1; fi
+profile="$HOME/.local/share/neodolphin/profile"
+mkdir -p "$profile"/{config,data,cache,state}
+export XDG_CONFIG_HOME="$profile/config"
+export XDG_DATA_HOME="$profile/data"
+export XDG_CACHE_HOME="$profile/cache"
+export XDG_STATE_HOME="$profile/state"
+export NEODOLPHIN_LAUNCHER=/usr/bin/neodolphin
+exec /usr/libexec/neodolphin/neodolphin-bin "$@"

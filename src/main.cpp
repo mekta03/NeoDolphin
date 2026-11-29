@@ -106,7 +106,11 @@ int main(int argc, char **argv)
 
     KAboutData aboutData(QStringLiteral("dolphin"),
                          QStringLiteral("NeoDolphin"),
+                         #ifdef NEODOLPHIN_STANDALONE
+                         QStringLiteral("1.0.0-rc1"),
+#else
                          QStringLiteral("0.9.2-preview"),
+#endif
                          QStringLiteral("Independent KDE Dolphin fork (%1). Vertical tabs, persistent workspaces and tab groups.")
                              .arg(QStringLiteral(DOLPHIN_VERSION_STRING)),
                          KAboutLicense::GPL,

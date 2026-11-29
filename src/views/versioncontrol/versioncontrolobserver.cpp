@@ -295,7 +295,11 @@ void VersionControlObserver::initPlugins()
         // plugins and remember them in 'plugins'.
         const QStringList enabledPlugins = VersionControlSettings::enabledPlugins();
 
+        #ifdef NEODOLPHIN_STANDALONE
+        const QVector<KPluginMetaData> plugins; // External Dolphin VCS plugins are not ABI-validated.
+#else
         const QVector<KPluginMetaData> plugins = KPluginMetaData::findPlugins(QStringLiteral("dolphin/vcs"));
+#endif
 
         for (const auto &p : plugins) {
             if (enabledPlugins.contains(p.name())) {
