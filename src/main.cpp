@@ -71,7 +71,13 @@ int main(int argc, char **argv)
 
     // The upstream component name is retained for compatibility with existing config/UI files.
     // Do not let an accidental direct launch use the real Dolphin's user profile.
-    const QString profile = QDir::homePath() + QStringLiteral("/.local/share/neodolphin/profile");
+    QString profile = QDir::homePath() + QStringLiteral("/.local/share/neodolphin/profile");
+#ifndef NEODOLPHIN_STANDALONE
+    // Allow the separate development profile only in non-package builds.
+    if (qEnvironmentVariable("NEODOLPHIN_LAUNCHER") == QDir::homePath() + QStringLiteral("/.local/bin/neodolphin-dev")) {
+        profile += QStringLiteral("-dev");
+    }
+#endif
     if (qEnvironmentVariable("XDG_CONFIG_HOME") != profile + QStringLiteral("/config")
         || qEnvironmentVariable("XDG_DATA_HOME") != profile + QStringLiteral("/data")
         || qEnvironmentVariable("XDG_CACHE_HOME") != profile + QStringLiteral("/cache")

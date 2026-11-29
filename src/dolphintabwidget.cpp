@@ -41,6 +41,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QScrollArea>
+#include <QScopeGuard>
 #include <QScrollBar>
 #include <QFontMetrics>
 #include <QCursor>
@@ -55,6 +56,7 @@
 #include <QStandardPaths>
 #include <QUuid>
 #include <QVBoxLayout>
+#include <QLayout>
 #include <QDropEvent>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
@@ -155,6 +157,8 @@ DolphinTabWidget::DolphinTabWidget(DolphinNavigatorsWidgetAction *navigatorsWidg
     setUsesScrollButtons(true);
     setTabBarAutoHide(!GeneralSettings::alwaysShowTabBar());
     m_verticalHeader = new QWidget(this);
+    // Keep the workspace controls opaque if Qt briefly resets the tab bar geometry.
+    m_verticalHeader->setAutoFillBackground(true);
     m_verticalHeader->hide();
     auto *outerLayout = new QVBoxLayout(m_verticalHeader);
     outerLayout->setContentsMargins(6, 7, 6, 3);
@@ -369,6 +373,14 @@ void DolphinTabWidget::restoreWorkspace(const QString &id)
     KConfigGroup group(&config, id);
     const int savedCount = group.readEntry("Tab Count", 0);
     const int oldCount = count();
+    // Keep the old frame visible while rebuilding the workspace. Do not block
+    // currentChanged: Dolphin needs it to reconnect the active navigators.
+    QWidget *const topLevel = window();
+    const bool updatesWereEnabled = topLevel->updatesEnabled();
+    if (updatesWereEnabled) topLevel->setUpdatesEnabled(false);
+    const auto resumePainting = qScopeGuard([topLevel, updatesWereEnabled]() {
+        if (updatesWereEnabled) topLevel->setUpdatesEnabled(true);
+    });
     m_workspaceRestoring = true;
     m_collapsedGroups.clear();
     m_groupColors.clear();
@@ -413,6 +425,11 @@ void DolphinTabWidget::restoreWorkspace(const QString &id)
     setCurrentIndex(qBound(0, group.readEntry("Active Tab Index", 0), count() - 1));
     m_workspaceRestoring = false;
     applyGroupVisibility();
+    // QTabWidget may reset the custom tab bar geometry during tab insertion.
+    // Finish the layout before allowing the new frame to be painted.
+    if (topLevel->layout()) topLevel->layout()->activate();
+    if (layout()) layout()->activate();
+    layoutVerticalControls();
 }
 
 void DolphinTabWidget::refreshWorkspaceSelector()
@@ -487,6 +504,7 @@ void DolphinTabWidget::refreshWorkspaceSelector()
                 button->setChecked(true);
             } else {
                 switchWorkspace(id);
+                button->setChecked(id == m_workspaceId);
             }
         });
     }
@@ -510,7 +528,12 @@ void DolphinTabWidget::switchWorkspace(const QString &id)
     }
     m_workspaceId = id;
     restoreWorkspace(id);
-    refreshWorkspaceSelector();
+    // The workspace list and icons have not changed. Keep the existing widgets
+    // instead of hiding and recreating the entire header on every switch.
+    for (int i = 0; i < m_workspaceButtonsLayout->count(); ++i) {
+        auto *button = qobject_cast<QToolButton *>(m_workspaceButtonsLayout->itemAt(i)->widget());
+        if (button) button->setChecked(button->property("neoWorkspaceDropId").toString() == m_workspaceId);
+    }
     saveWorkspace();
 }
 
@@ -1297,6 +1320,15 @@ bool DolphinTabWidget::event(QEvent *event)
 {
     const bool result = QTabWidget::event(event);
     switch (event->type()) {
+    case QEvent::Paint:
+        // QTabWidget can perform its own deferred layout during painting.
+        // Correct an overlapping bar before Qt paints its child widgets.
+        if (m_verticalHeader && m_verticalHeader->isVisible()
+            && (tabPosition() == West || tabPosition() == East)
+            && tabBar()->geometry().intersects(m_verticalHeader->geometry())) {
+            layoutVerticalControls();
+        }
+        break;
     case QEvent::Resize:
     case QEvent::Show:
     case QEvent::LayoutRequest:
@@ -1381,6 +1413,15 @@ bool DolphinTabWidget::eventFilter(QObject *watched, QEvent *event)
     }
     if (watched == tabBar() && (event->type() == QEvent::Move || event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
         scheduleVerticalLayout();
+    }
+    // If a later Qt layout has moved the bar into the header again, never
+    // paint that invalid frame. The queued layout will restore it and repaint.
+    if (watched == tabBar() && event->type() == QEvent::Paint
+        && m_verticalHeader && m_verticalHeader->isVisible()
+        && (tabPosition() == West || tabPosition() == East)
+        && tabBar()->geometry().intersects(m_verticalHeader->geometry())) {
+        scheduleVerticalLayout();
+        return true;
     }
     if (watched == tabBar() && event->type() == QEvent::MouseButtonRelease) scheduleGroupLayout();
     if (watched == m_verticalGrip) {
