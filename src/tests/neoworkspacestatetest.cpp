@@ -58,6 +58,12 @@ private Q_SLOTS:
         KConfig config(dir.filePath(QStringLiteral("test.workspaces")), KConfig::SimpleConfig);
         KConfigGroup group(&config, QStringLiteral("test"));
         QVERIFY(NeoWorkspace::validWorkspaceGroup(group));
+        for (const auto &invalid : {QStringLiteral("broken"), QStringLiteral(""), QStringLiteral("1.5"), QStringLiteral("2147483648")}) {
+            group.writeEntry("Tab Count", invalid);
+            QVERIFY(!NeoWorkspace::validWorkspaceGroup(group));
+        }
+        group.writeEntry("Tab Count", QStringLiteral("0"));
+        QVERIFY(NeoWorkspace::validWorkspaceGroup(group));
         group.writeEntry("Tab Count", -1);
         QVERIFY(!NeoWorkspace::validWorkspaceGroup(group));
         group.writeEntry("Tab Count", 1001);

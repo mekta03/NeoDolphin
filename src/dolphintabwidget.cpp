@@ -30,6 +30,7 @@
 #include <QFileInfo>
 #include <QDate>
 #include <QSaveFile>
+#include <QTemporaryFile>
 #include <QDataStream>
 #include <QIODevice>
 #include <QVariantMap>
@@ -1279,12 +1280,18 @@ void DolphinTabWidget::workspaceBackup(bool importing, const QString &snapshotPa
     if (path.isEmpty() || QFileInfo(path).absoluteFilePath() == QFileInfo(live).absoluteFilePath()
         || (!QFileInfo(path).canonicalFilePath().isEmpty() && QFileInfo(path).canonicalFilePath() == QFileInfo(live).canonicalFilePath())) return;
     auto fail = [this]() { QMessageBox::warning(this, windowTitle(), workspaceText("Backup operation failed.", "Ошибка операции с резервной копией.")); };
+    constexpr qint64 maxBackupBytes = 32 * 1024 * 1024;
     QFile source(importing ? path : live);
-    if (!source.open(QIODevice::ReadOnly) || source.size() > 32 * 1024 * 1024) { fail(); return; }
-    const QByteArray bytes = source.readAll();
-    if (source.error() != QFile::NoError) { fail(); return; }
+    if (!source.open(QIODevice::ReadOnly) || source.size() > maxBackupBytes) { fail(); return; }
+    const QByteArray bytes = source.read(maxBackupBytes + 1);
+    if (source.error() != QFile::NoError || bytes.isEmpty() || bytes.size() > maxBackupBytes || !source.atEnd()) { fail(); return; }
+    source.close();
     if (importing) {
-        KConfig candidate(path, KConfig::SimpleConfig);
+        // Validate exactly the bytes that will be installed, not a second read
+        // of an external file that may have changed in the meantime.
+        QTemporaryFile staged;
+        if (!staged.open() || staged.write(bytes) != bytes.size() || !staged.flush()) { fail(); return; }
+        KConfig candidate(staged.fileName(), KConfig::SimpleConfig);
         const auto root = candidate.group(QStringLiteral("Workspaces"));
         const auto ids = root.readEntry("Ids", QStringList());
         QSet<QString> unique;
@@ -1295,14 +1302,21 @@ void DolphinTabWidget::workspaceBackup(bool importing, const QString &snapshotPa
             if (!NeoWorkspace::validWorkspaceGroup(candidate.group(id))) { fail(); return; }
         }
         if (QMessageBox::question(this, windowTitle(), workspaceText("Replace current workspaces with this trusted backup?", "Заменить текущие пространства этой доверенной копией?")) != QMessageBox::Yes) return;
+        // The confirmation dialog runs an event loop. Save again before
+        // capturing the rollback copy so it reflects the current session.
+        if (!saveWorkspace()) { fail(); return; }
         QFile original(live);
-        if (!original.open(QIODevice::ReadOnly)) { fail(); return; }
-        const QByteArray old = original.readAll();
+        if (!original.open(QIODevice::ReadOnly) || original.size() > maxBackupBytes) { fail(); return; }
+        const QByteArray old = original.read(maxBackupBytes + 1);
+        if (original.error() != QFile::NoError || old.isEmpty() || old.size() > maxBackupBytes || !original.atEnd()) { fail(); return; }
+        original.close();
         QSaveFile backup(live + QStringLiteral(".before-import"));
-        if (!backup.open(QIODevice::WriteOnly) || backup.write(old) != old.size() || !backup.commit()) { fail(); return; }
+        if (!backup.open(QIODevice::WriteOnly) || !backup.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+            || backup.write(old) != old.size() || !backup.commit()) { fail(); return; }
     }
     QSaveFile output(importing ? live : path);
-    if (!output.open(QIODevice::WriteOnly) || output.write(bytes) != bytes.size() || !output.commit()) { fail(); return; }
+    if (!output.open(QIODevice::WriteOnly) || !output.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        || output.write(bytes) != bytes.size() || !output.commit()) { fail(); return; }
     if (importing) {
         KConfig restored(live, KConfig::SimpleConfig);
         m_workspaceId = restored.group(QStringLiteral("Workspaces")).readEntry("Active", QString());

@@ -50,8 +50,11 @@ inline bool validWorkspaceTabState(const QByteArray &data)
 
 inline bool validWorkspaceGroup(const KConfigGroup &group)
 {
-    const int n = group.readEntry("Tab Count", 0);
-    if (n < 0 || n > 1000) return false;
+    // A missing count is valid for a newly created, empty workspace. An
+    // explicitly malformed count must not silently become an empty session.
+    bool ok = false;
+    const int n = group.readEntry("Tab Count", QStringLiteral("0")).toInt(&ok);
+    if (!ok || n < 0 || n > 1000) return false;
     for (int i = 0; i < n; ++i) {
         if (!validWorkspaceTabState(group.readEntry(QStringLiteral("Tab Data %1").arg(i), QByteArray()))) return false;
     }
