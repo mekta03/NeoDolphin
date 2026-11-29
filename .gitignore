@@ -36,3 +36,6 @@ doxygen.log
 /build-*/
 __pycache__/
 *.pyc
+
+# Workspace backup files
+*.workspaces
